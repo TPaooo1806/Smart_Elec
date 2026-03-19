@@ -3,6 +3,7 @@ import '../models/diagnosis_state.dart';
 import '../models/repair_case.dart';
 import 'state_parser.dart';
 import 'storage_service.dart';
+import 'dart:typed_data';
 
 const String smartElecSystemPrompt =
     """Bạn là SmartElec, AI chẩn đoán thiết bị điện gia dụng cấp độ chuyên gia.
@@ -124,20 +125,32 @@ class ChatService {
     _session = _model.startChat();
   }
 
-  Future<String> sendMessage(String userMessage) async {
+  // Thay thế toàn bộ hàm sendMessage cũ bằng đoạn này:
+  Future<String> sendMessage(
+    String userMessage, {
+    Uint8List? imageBytes,
+  }) async {
     try {
       _updateContextFromInput(userMessage);
 
       final messageWithContext =
           "${_diagnosisCtx.toContextString()}\n\nUser: $userMessage";
 
-      final response = await _session.sendMessage(
-        Content.text(messageWithContext),
-      );
-      final rawText = response.text ?? '';
+      // 1. Dùng mảng Part để chứa cả chữ lẫn ảnh
+      final contentParts = <Part>[TextPart(messageWithContext)];
 
+      // 2. Nếu có ảnh truyền vào thì nhét thêm vào mảng
+      if (imageBytes != null) {
+        contentParts.add(DataPart('image/jpeg', imageBytes));
+      }
+
+      // 3. Gửi mảng đa phương thức (multi) đi
+      final response = await _session.sendMessage(Content.multi(contentParts));
+
+      final rawText = response.text ?? '';
       final parsed = StateParser.parse(rawText);
 
+      // (Phần logic if (parsed.stateUpdate != null)... bên dưới giữ NGUYÊN không sửa gì cả)
       if (parsed.stateUpdate != null) {
         final s = parsed.stateUpdate!;
         _diagnosisCtx = _diagnosisCtx.copyWith(
@@ -150,7 +163,6 @@ class ChatService {
           dangerFlags: s.flags,
         );
 
-        // Auto-save khi chuyển sang DIAGNOSING, chỉ lưu 1 lần/phiên
         if (s.phase == DiagnosisPhase.diagnosing &&
             s.device != null &&
             s.symptom != null &&
@@ -176,15 +188,19 @@ class ChatService {
     final lower = input.toLowerCase();
     final newFlags = <String>[];
 
-    if (lower.contains('mùi khét') || lower.contains('khét'))
+    if (lower.contains('mùi khét') || lower.contains('khét')) {
       newFlags.add('smell_burn');
+    }
     if (lower.contains('khói')) newFlags.add('smoke');
-    if (lower.contains('tia lửa') || lower.contains('tóe lửa'))
+    if (lower.contains('tia lửa') || lower.contains('tóe lửa')) {
       newFlags.add('spark');
-    if (lower.contains('tê tay') || lower.contains('rò điện'))
+    }
+    if (lower.contains('tê tay') || lower.contains('rò điện')) {
       newFlags.add('electric_leak');
-    if (lower.contains('aptomat') && lower.contains('nhảy'))
+    }
+    if (lower.contains('aptomat') && lower.contains('nhảy')) {
       newFlags.add('breaker_trip');
+    }
 
     if (newFlags.isNotEmpty) {
       _diagnosisCtx = _diagnosisCtx.copyWith(
