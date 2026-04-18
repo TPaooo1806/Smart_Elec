@@ -2,10 +2,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'Screens/splash.dart';
 import 'Screens/home.dart';
+import 'screens/login_screen.dart';
+import 'screens/register_screen.dart';
 
 Future<void> main() async {
+  // 1. Khởi tạo Flutter Engine trước khi chạy các lệnh async
   WidgetsFlutterBinding.ensureInitialized();
-  await dotenv.load(fileName: ".env");
+
+  // 2. Load file .env một cách an toàn
+  try {
+    await dotenv.load(fileName: ".env");
+    print("✅ Load .env thành công");
+  } catch (e) {
+    print("❌ Lỗi load .env (App vẫn sẽ chạy tiếp): $e");
+  }
+
+  // 3. Chạy App
   runApp(const MyApp());
 }
 
@@ -18,9 +30,12 @@ class MyApp extends StatelessWidget {
       title: 'SmartElec',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(primarySwatch: Colors.blue),
+      // ĐẶT LẠI TRANG GỐC LÀ SPLASH SCREEN
       initialRoute: '/',
       routes: {
         '/': (context) => const SplashScreen(),
+        '/login': (context) => LoginScreen(),
+        '/register': (context) => RegisterScreen(),
         '/home': (context) => const HomeScreen(),
       },
     );
