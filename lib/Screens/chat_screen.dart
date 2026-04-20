@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:intl/intl.dart';
 import '../services/chat_service.dart';
 import 'package:image_picker/image_picker.dart';
-import 'dart:typed_data';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter/services.dart';
 

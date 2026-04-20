@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/repair_case.dart';
-import '../services/storage_service.dart';
+import '../services/api_service.dart'; // Thay thế storage_service bằng api_service
 
 class RepairHistoryScreen extends StatefulWidget {
   const RepairHistoryScreen({super.key});
@@ -11,7 +11,6 @@ class RepairHistoryScreen extends StatefulWidget {
 }
 
 class _RepairHistoryScreenState extends State<RepairHistoryScreen> {
-  final StorageService _storageService = StorageService();
   List<RepairCase> _history = [];
   bool _isLoading = true;
 
@@ -21,12 +20,43 @@ class _RepairHistoryScreenState extends State<RepairHistoryScreen> {
     _loadAllHistory();
   }
 
+  // ─────────────────────────────────────────────────────────────────────────
+  // Load lịch sử từ Cloud (API) thay vì Local (SharedPreferences)
+  // ─────────────────────────────────────────────────────────────────────────
   Future<void> _loadAllHistory() async {
-    final data = await _storageService.getRecentRepairs();
-    setState(() {
-      _history = data;
-      _isLoading = false;
-    });
+    // Đảm bảo trạng thái loading được bật trước khi gọi API
+    if (!mounted) return;
+    setState(() => _isLoading = true);
+
+    try {
+      final data = await ApiService.getHistory();
+      if (!mounted) return;
+      setState(() {
+        _history = data;
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+
+      // Hiển thị lỗi qua SnackBar thay vì crash app
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Không thể tải lịch sử: ${e.toString()}'),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.all(16),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+          action: SnackBarAction(
+            label: 'Thử lại',
+            textColor: Colors.white,
+            onPressed: _loadAllHistory, // Cho phép user retry
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -53,13 +83,16 @@ class _RepairHistoryScreenState extends State<RepairHistoryScreen> {
           ? const Center(child: CircularProgressIndicator())
           : _history.isEmpty
           ? _buildEmptyState()
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: _history.length,
-              itemBuilder: (context, index) {
-                final item = _history[index];
-                return _buildHistoryCard(item);
-              },
+          : RefreshIndicator(
+              onRefresh: _loadAllHistory, // Pull-to-refresh để tải lại
+              child: ListView.builder(
+                padding: const EdgeInsets.all(16),
+                itemCount: _history.length,
+                itemBuilder: (context, index) {
+                  final item = _history[index];
+                  return _buildHistoryCard(item);
+                },
+              ),
             ),
     );
   }

@@ -37,7 +37,7 @@ class _SplashScreenState extends State<SplashScreen> {
     // Chuyển màn hình
     Future.delayed(const Duration(seconds: 3), () {
       if (!mounted) return; // Rất quan trọng để tránh crash app
-      Navigator.pushReplacementNamed(context, '/home');
+      Navigator.pushReplacementNamed(context, '/login');
     });
   }
 
