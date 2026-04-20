@@ -1,8 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
 import '../models/diagnosis_state.dart';
 import '../models/repair_case.dart';
 import 'state_parser.dart';
-import 'storage_service.dart';
+import 'api_service.dart'; // Đã thay storage_service → api_service
 import 'dart:typed_data';
 
 const String smartElecSystemPrompt =
@@ -111,7 +112,6 @@ class ChatService {
   final GenerativeModel _model;
   late ChatSession _session;
   DiagnosisContext _diagnosisCtx = const DiagnosisContext();
-  final StorageService _storageService = StorageService();
 
   // Theo dõi để không lưu trùng cùng 1 phiên
   bool _savedThisSession = false;
@@ -174,7 +174,13 @@ class ChatService {
             date: DateTime.now(),
             summary: parsed.displayText,
           );
-          await _storageService.saveRepairCase(newCase);
+          // Lưu lên Cloud (API) thay vì SharedPreferences
+          // Bắt lỗi riêng để không gián đoạn luồng chat nếu API thất bại
+          try {
+            await ApiService.saveHistory(newCase);
+          } catch (e) {
+            debugPrint('⚠️ Không thể lưu lịch sử lên server: $e');
+          }
         }
       }
 

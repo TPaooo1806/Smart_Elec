@@ -1,0 +1,143 @@
+import 'package:flutter/material.dart';
+import 'home.dart';
+import 'messages_screen.dart';
+import 'appliances_screen.dart';
+import 'profile_screen.dart';
+import 'chat_screen.dart';
+
+class MainScreen extends StatefulWidget {
+  const MainScreen({super.key});
+
+  @override
+  State<MainScreen> createState() => _MainScreenState();
+}
+
+class _MainScreenState extends State<MainScreen> {
+  int _currentIndex = 0;
+
+  // Dùng IndexedStack để giữ nguyên trạng thái của các tab khi chuyển qua lại
+  final List<Widget> _screens = [
+    const HomeScreen(),
+    const MessagesScreen(),
+    const SizedBox(), // Chỗ trống cho Nút nổi AI
+    const AppliancesScreen(),
+    const ProfileScreen(),
+  ];
+
+  void _openAIChat() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const ChatScreen()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      // IndexedStack giúp chuyển tab không bị load lại trang từ đầu
+      body: IndexedStack(index: _currentIndex, children: _screens),
+
+      // Nút Nổi AI (Luôn hiện trên mọi Tab)
+      floatingActionButton: FloatingActionButton(
+        onPressed: _openAIChat,
+        backgroundColor: const Color(0xffFF9800),
+        elevation: 6,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+        child: const Icon(Icons.auto_awesome, color: Colors.white, size: 28),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+
+      // Thanh Navbar
+      bottomNavigationBar: CustomBottomNav(
+        currentIndex: _currentIndex,
+        onTap: (index) {
+          if (index != 2) {
+            // Bỏ qua index 2 vì nó là nút AI
+            setState(() {
+              _currentIndex = index;
+            });
+          }
+        },
+      ),
+    );
+  }
+}
+
+// ─── Component Navbar ──────────────────────────────────────────────
+class CustomBottomNav extends StatelessWidget {
+  final int currentIndex;
+  final Function(int) onTap;
+
+  const CustomBottomNav({
+    super.key,
+    required this.currentIndex,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return BottomAppBar(
+      color: Colors.white,
+      height: 70,
+      shape: const CircularNotchedRectangle(),
+      notchMargin: 8.0,
+      elevation: 15,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          _buildNavItem(icon: Icons.home_filled, label: "Trang chủ", index: 0),
+          _buildNavItem(
+            icon: Icons.chat_bubble_outline,
+            label: "Tin nhắn",
+            index: 1,
+          ),
+          const SizedBox(width: 48), // Chừa chỗ cho nút nổi
+          _buildNavItem(icon: Icons.menu_book, label: "Kho thiết bị", index: 3),
+          _buildNavItem(icon: Icons.person, label: "Cá nhân", index: 4),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNavItem({
+    required IconData icon,
+    required String label,
+    required int index,
+  }) {
+    final isSelected = currentIndex == index;
+    const activeColor = Color(0xff0B1B4D);
+    final inactiveColor = Colors.grey.shade400;
+
+    return GestureDetector(
+      onTap: () => onTap(index),
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: 65,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              color: isSelected ? activeColor : inactiveColor,
+              size: isSelected ? 28 : 24,
+            ),
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                style: TextStyle(
+                  color: isSelected ? activeColor : inactiveColor,
+                  fontSize: 10,
+                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
