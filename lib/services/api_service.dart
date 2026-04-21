@@ -3,10 +3,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import '../models/repair_case.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class ApiService {
   // 10.0.2.2 là địa chỉ đặc biệt để Android Emulator kết nối tới localhost
-  static const String baseUrl = 'http://10.0.2.2:3000';
+  static String get baseUrl => dotenv.env['BASE_URL'] ?? 'http://10.0.2.2:3000';
 
   // Instance dùng chung trong class, không cần khởi tạo lại mỗi lần gọi
   static const _secureStorage = FlutterSecureStorage();
