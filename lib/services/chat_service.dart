@@ -4,7 +4,6 @@ import '../models/diagnosis_state.dart';
 import '../models/repair_case.dart';
 import 'state_parser.dart';
 import 'api_service.dart'; // Đã thay storage_service → api_service
-import 'dart:typed_data';
 
 const String smartElecSystemPrompt =
     """Bạn là SmartElec, AI chẩn đoán thiết bị điện gia dụng cấp độ chuyên gia.
