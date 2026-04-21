@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:provider/provider.dart';
+import 'providers/device_provider.dart';
 import 'Screens/splash.dart';
 import 'screens/login_screen.dart';
 import 'screens/register_screen.dart';
@@ -18,7 +20,14 @@ Future<void> main() async {
   }
 
   // 3. Chạy App
-  runApp(const MyApp());
+  runApp(
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => DeviceProvider()),
+      ],
+      child: const MyApp(),
+    ),
+  );
 }
 
 class MyApp extends StatelessWidget {

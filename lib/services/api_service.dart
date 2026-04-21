@@ -1,12 +1,14 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 import '../models/repair_case.dart';
+import '../models/device.dart';
 
 class ApiService {
-  // 10.0.2.2 là địa chỉ đặc biệt để Android Emulator kết nối tới localhost
-  static const String baseUrl = 'http://10.0.2.2:3000';
+  // Đọc baseUrl từ file .env, fallback về http://127.0.0.1:3000
+  static String get baseUrl => dotenv.env['API_URL'] ?? 'http://127.0.0.1:3000';
 
   // Instance dùng chung trong class, không cần khởi tạo lại mỗi lần gọi
   static const _secureStorage = FlutterSecureStorage();
@@ -64,7 +66,7 @@ class ApiService {
       Uri.parse('$baseUrl/chats/save'),
       headers: headers,
       body: jsonEncode({
-        'title': repairCase.title,   // Flutter title → Prisma deviceType
+        'title': repairCase.title, // Flutter title → Prisma deviceType
         'summary': repairCase.summary, // Flutter summary → Prisma aiSummary
       }),
     );
@@ -76,13 +78,13 @@ class ApiService {
         final body = jsonDecode(response.body) as Map<String, dynamic>;
         serverMessage = body['message'] as String? ?? serverMessage;
       } catch (_) {}
-      
+
       debugPrint('❌ API LỖI (${response.statusCode}): $serverMessage');
       debugPrint('👉 TOÀN BỘ PHẢN HỒI: ${response.body}');
-      
+
       throw Exception('Lỗi ${response.statusCode}: $serverMessage');
     }
-    
+
     debugPrint('✅ API LƯU LỊCH SỬ THÀNH CÔNG: HTTP 201');
   }
 
@@ -106,8 +108,7 @@ class ApiService {
       throw Exception('Lỗi ${response.statusCode}: $serverMessage');
     }
 
-    final List<dynamic> jsonList =
-        jsonDecode(response.body) as List<dynamic>;
+    final List<dynamic> jsonList = jsonDecode(response.body) as List<dynamic>;
 
     return jsonList.map((item) {
       final map = item as Map<String, dynamic>;
@@ -122,5 +123,62 @@ class ApiService {
         summary: map['aiSummary'] as String? ?? '',
       );
     }).toList();
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // DEVICES APIs
+  // ─────────────────────────────────────────────────────────────────
+
+  static Future<List<Device>> getDevices() async {
+    final headers = await _getHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/devices'),
+      headers: headers,
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể tải danh sách thiết bị');
+    }
+
+    final List<dynamic> jsonList = jsonDecode(response.body);
+    return jsonList.map((item) => Device.fromJson(item)).toList();
+  }
+
+  static Future<void> addDevice(Map<String, dynamic> data) async {
+    final headers = await _getHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/devices'),
+      headers: headers,
+      body: jsonEncode(data),
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể thêm thiết bị mới');
+    }
+  }
+
+  static Future<void> updateDevice(String id, Map<String, dynamic> data) async {
+    final headers = await _getHeaders();
+    final response = await http.patch(
+      Uri.parse('$baseUrl/devices/$id'),
+      headers: headers,
+      body: jsonEncode(data),
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể cập nhật thiết bị');
+    }
+  }
+
+  static Future<void> deleteDevice(String id) async {
+    final headers = await _getHeaders();
+    final response = await http.delete(
+      Uri.parse('$baseUrl/devices/$id'),
+      headers: headers,
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể xóa thiết bị');
+    }
   }
 }
