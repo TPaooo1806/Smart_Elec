@@ -29,16 +29,22 @@ class ApiService {
   // AUTH APIs (không cần token)
   // ─────────────────────────────────────────────────────────────────
 
-  static Future<Map<String, dynamic>> register(
-    String phone,
-    String password,
-  ) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/auth/register'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'phoneNumber': phone, 'password': password}),
-    );
-    return jsonDecode(response.body) as Map<String, dynamic>;
+ static Future<Map<String, dynamic>> register(Map<String, dynamic> data) async {
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/auth/register'),
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: jsonEncode(data),
+      );
+
+      // Chuyển đổi body từ chuỗi JSON sang Map để Flutter dùng được
+      return jsonDecode(response.body) as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint("Lỗi ApiService Register: $e");
+      return {"message": "Không thể kết nối đến máy chủ"};
+    }
   }
 
   static Future<Map<String, dynamic>> login(
