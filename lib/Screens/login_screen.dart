@@ -10,114 +10,154 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  // GIỮ NGUYÊN LOGIC
+  final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
   final _passController = TextEditingController();
-  // Instance dùng chung để đọc/ghi token an toàn
   final _secureStorage = const FlutterSecureStorage();
+  bool _isLoading = false;
+  final _phoneRegExp = RegExp(r"^0[0-9]{9}$");
 
   void _handleLogin() async {
-    // Tạm thời tắt bàn phím khi bấm nút để UI đỡ bị giật
+    if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
+    setState(() => _isLoading = true);
 
-    final result = await ApiService.login(
-      _phoneController.text,
-      _passController.text,
-    );
+    final result = await ApiService.login(_phoneController.text.trim(), _passController.text);
+    setState(() => _isLoading = false);
 
     if (result['access_token'] != null) {
-      // ✅ LƯU TOKEN VÀO SECURE STORAGE TRƯỚC KHI ĐIỀU HƯỚNG
-      // Đây là bước bắt buộc để các API sau (getHistory, saveHistory)
-      // có thể đọc token và gửi lên server trong header Authorization.
-      await _secureStorage.write(
-        key: 'access_token',
-        value: result['access_token'] as String,
-      );
-
-      // Đăng nhập thành công, hiện thông báo ngắn
-      if (!mounted) return; // Tránh lỗi khi Widget đã bị hủy
-
-      // 🔥 SNACKBAR ĐÃ ĐƯỢC NÂNG CẤP THÀNH DẠNG NỔI (FLOATING)
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text(
-            "Đăng nhập thành công!",
-            textAlign: TextAlign.center,
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          behavior: SnackBarBehavior.floating, // Ép SnackBar nổi lên
-          backgroundColor: Colors.green.shade600, // Màu xanh lá báo thành công
-          duration: const Duration(seconds: 2), // Hiện 2 giây rồi tắt
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24), // Bo góc tròn
-          ),
-          margin: const EdgeInsets.only(
-            bottom: 30, // Cấp khoảng cách đáy để bay qua đầu nút AI
-            left: 40,
-            right: 40,
-          ),
-        ),
-      );
-
-      // ĐIỀU HƯỚNG SANG TRANG HOME
-      // Dùng pushReplacementNamed để xóa trang Login khỏi lịch sử,
-      // tránh việc người dùng bấm nút Back bị văng lại ra màn hình đăng nhập.
-      Navigator.pushReplacementNamed(context, '/main');
-    } else {
-      // Hiện lỗi từ NestJS (ví dụ: "Số điện thoại hoặc mật khẩu không đúng")
+      await _secureStorage.write(key: 'access_token', value: result['access_token']);
+      String role = result['role'] ?? 'USER'; 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result['message'] ?? "Lỗi đăng nhập",
-            textAlign: TextAlign.center,
-          ),
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: Colors.red.shade600, // Đỏ báo lỗi
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
-          margin: const EdgeInsets.only(bottom: 30, left: 40, right: 40),
-        ),
-      );
+      _showSnackBar("⚡ Hệ thống đã sẵn sàng!", Colors.green);
+      if (role == 'ADMIN') {
+        Navigator.pushReplacementNamed(context, '/admin_dashboard');
+      } else {
+        Navigator.pushReplacementNamed(context, '/main');
+      }
+    } else {
+      if (!mounted) return;
+      _showSnackBar(result['message'] ?? "Thông tin không chính xác", Colors.redAccent);
     }
+  }
+
+  void _showSnackBar(String msg, Color color) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), behavior: SnackBarBehavior.floating, backgroundColor: color),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text("SmartElec - Login Test")),
-      body: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          children: [
-            TextField(
-              controller: _phoneController,
-              decoration: const InputDecoration(labelText: "Số điện thoại"),
-              keyboardType: TextInputType.phone, // Tối ưu bàn phím số
-            ),
-            TextField(
-              controller: _passController,
-              decoration: const InputDecoration(labelText: "Mật khẩu"),
-              obscureText: true,
-            ),
-            const SizedBox(height: 30),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                minimumSize: const Size(double.infinity, 45), // Nút to dễ bấm
-              ),
-              onPressed: _handleLogin,
-              child: const Text("Đăng nhập", style: TextStyle(fontSize: 16)),
-            ),
-            const SizedBox(height: 10),
-            TextButton(
-              onPressed: () {
-                // Tối ưu chuyển trang Đăng ký bằng Named Route
-                Navigator.pushNamed(context, '/register');
-              },
-              child: const Text("Chưa có tài khoản? Đăng ký ngay"),
-            ),
-          ],
+      backgroundColor: const Color(0xFF0B0F1A),
+      body: Container(
+        width: double.infinity,
+        decoration: const BoxDecoration(
+          image: DecorationImage(
+            image: NetworkImage("https://www.transparenttextures.com/patterns/dark-matter.png"), // Hiệu ứng texture ẩn
+            opacity: 0.1,
+          )
         ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 30),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                children: [
+                  const Spacer(),
+                  // Logo Container với hiệu ứng phát sáng nhẹ
+                  Container(
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF3B82F6).withOpacity(0.1),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: const Color(0xFF3B82F6).withOpacity(0.2)),
+                    ),
+                    child: const Icon(Icons.bolt_rounded, size: 65, color: Color(0xFFF59E0B)),
+                  ),
+                  const SizedBox(height: 24),
+                  const Text("SmartElec AI", 
+                    style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 2)),
+                  Text("Hệ Thống Chẩn Đoán", 
+                    style: TextStyle(color: const Color(0xFF00F2FF).withOpacity(0.7), letterSpacing: 4, fontSize: 12, fontWeight: FontWeight.bold)),
+                  
+                  const SizedBox(height: 60),
+
+                  _buildLoginInput(_phoneController, "Số điện thoại", Icons.phone_iphone_rounded, 
+                    (v) => (v == null || !_phoneRegExp.hasMatch(v)) ? "SĐT không hợp lệ" : null),
+                  
+                  const SizedBox(height: 16),
+
+                  _buildLoginInput(_passController, "Mật khẩu", Icons.lock_open_rounded, 
+                    (v) => (v == null || v.isEmpty) ? "Vui lòng nhập mật khẩu" : null, isPass: true),
+
+                  const SizedBox(height: 40),
+
+                  _buildMainButton("ĐĂNG NHẬP HỆ THỐNG"),
+
+                  const Spacer(),
+                  TextButton(
+                    onPressed: () => Navigator.pushNamed(context, '/register'),
+                    child: RichText(
+                      text: const TextSpan(
+                        text: "Người dùng mới? ",
+                        style: TextStyle(color: Colors.white38),
+                        children: [
+                          TextSpan(text: "Đăng ký ngay", style: TextStyle(color: Color(0xFF00F2FF), fontWeight: FontWeight.bold)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoginInput(TextEditingController ctrl, String label, IconData icon, String? Function(String?)? validator, {bool isPass = false}) {
+    return TextFormField(
+      controller: ctrl,
+      obscureText: isPass,
+      validator: validator,
+      style: const TextStyle(color: Colors.white),
+      decoration: InputDecoration(
+        labelText: label,
+        labelStyle: const TextStyle(color: Colors.white38),
+        prefixIcon: Icon(icon, color: const Color(0xFF3B82F6), size: 22),
+        filled: true,
+        fillColor: Colors.white.withOpacity(0.05),
+        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Colors.white10)),
+        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: const BorderSide(color: Color(0xFF3B82F6), width: 1.5)),
+      ),
+    );
+  }
+
+  Widget _buildMainButton(String text) {
+    return Container(
+      width: double.infinity,
+      height: 60,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        gradient: const LinearGradient(colors: [Color(0xFF3B82F6), Color(0xFF00F2FF)]),
+        boxShadow: [BoxShadow(color: const Color(0xFF3B82F6).withOpacity(0.3), blurRadius: 20, offset: const Offset(0, 10))],
+      ),
+      child: ElevatedButton(
+        onPressed: _isLoading ? null : _handleLogin,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: Colors.transparent,
+          shadowColor: Colors.transparent,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        ),
+        child: _isLoading 
+          ? const CircularProgressIndicator(color: Colors.white)
+          : Text(text, style: const TextStyle(fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1.2)),
       ),
     );
   }
