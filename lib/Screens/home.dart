@@ -10,17 +10,17 @@ class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  State<HomeScreen> createState() => HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<RepairCase> _recentRepairs = [];
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _loadHistory();
+    loadHistory();
   }
 
   @override
@@ -32,19 +32,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _loadHistory();
+      loadHistory();
     }
   }
 
-  Future<void> _loadHistory() async {
+  Future<void> loadHistory() async {
     try {
       final history = await ApiService.getHistory();
       if (mounted) {
         setState(() => _recentRepairs = history);
       }
     } catch (_) {
-      // Gọi API thất bại (chưa login, mất kết nối...)
-      // Giữ danh sách rỗng, không crash UI
       if (mounted) setState(() => _recentRepairs = []);
     }
   }
@@ -54,7 +52,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       context,
       MaterialPageRoute(builder: (context) => const ChatScreen()),
     );
-    _loadHistory();
+    loadHistory();
   }
 
   @override
@@ -80,21 +78,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       MaterialPageRoute(
                         builder: (_) => const RepairHistoryScreen(),
                       ),
-                    ).then((_) => _loadHistory());
+                    ).then((_) => loadHistory());
                   } else {
                     Navigator.push(
                       context,
                       MaterialPageRoute(
                         builder: (_) => ChatScreen(initialDevice: deviceName),
                       ),
-                    ).then((_) => _loadHistory());
+                    ).then((_) => loadHistory());
                   }
                 },
               ),
               const SizedBox(height: 24),
               RecentRepairSection(
                 repairs: _recentRepairs,
-                onRefresh: _loadHistory,
+                onRefresh: loadHistory,
               ),
               const SizedBox(height: 100), // Khoảng trống cho dễ cuộn
             ],

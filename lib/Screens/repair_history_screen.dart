@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/repair_case.dart';
 import '../services/api_service.dart'; // Thay thế storage_service bằng api_service
+import 'repair_detail_screen.dart';
 
 class RepairHistoryScreen extends StatefulWidget {
   const RepairHistoryScreen({super.key});
@@ -156,7 +157,12 @@ class _RepairHistoryScreenState extends State<RepairHistoryScreen> {
           color: Colors.grey,
         ),
         onTap: () {
-          // Sau này bạn có thể làm thêm trang Chi tiết (Detail) tại đây
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => RepairDetailScreen(repairCase: item),
+            ),
+          );
         },
       ),
     );
