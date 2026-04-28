@@ -76,7 +76,7 @@ class _SplashScreenState extends State<SplashScreen> {
                   child: AnimatedScale(
                     duration: const Duration(milliseconds: 600),
                     scale: logoScale,
-                    child: Image.asset('assets/logo.png', width: 120),
+                    child: Image.asset('assets/logo.png', width: 200),
                   ),
                 ),
               ),

@@ -14,21 +14,31 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   int _currentIndex = 0;
+  final GlobalKey<HomeScreenState> _homeKey = GlobalKey<HomeScreenState>();
 
   // Dùng IndexedStack để giữ nguyên trạng thái của các tab khi chuyển qua lại
-  final List<Widget> _screens = [
-    const HomeScreen(),
-    const MessagesScreen(),
-    const SizedBox(), // Chỗ trống cho Nút nổi AI
-    const AppliancesScreen(),
-    const ProfileScreen(),
-  ];
+  late final List<Widget> _screens;
 
-  void _openAIChat() {
-    Navigator.push(
+  @override
+  void initState() {
+    super.initState();
+    _screens = [
+      HomeScreen(key: _homeKey),
+      const MessagesScreen(),
+      const SizedBox(), // Chỗ trống cho Nút nổi AI
+      const AppliancesScreen(),
+      const ProfileScreen(),
+    ];
+  }
+
+  Future<void> _openAIChat() async {
+    await Navigator.push(
       context,
       MaterialPageRoute(builder: (context) => const ChatScreen()),
     );
+    // Khi người dùng bấm nút back (trở về) từ ChatScreen, code sẽ tiếp tục ở đây.
+    // Gọi hàm loadHistory() của HomeScreen để tải lại danh sách
+    _homeKey.currentState?.loadHistory();
   }
 
   @override

@@ -1,0 +1,67 @@
+enum MessageType { TEXT, IMAGE, QUOTE_CARD }
+
+class User {
+  final int id;
+  final String fullName;
+  final String? avatarUrl;
+  final String role;
+
+  User({
+    required this.id,
+    required this.fullName,
+    this.avatarUrl,
+    required this.role,
+  });
+
+  factory User.fromJson(Map<String, dynamic> json) {
+    return User(
+      id: json['id'],
+      fullName: json['fullName'],
+      avatarUrl: json['avatarUrl'],
+      role: json['role'],
+    );
+  }
+}
+
+class ChatMessage {
+  final int id;
+  final int sessionId;
+  final int senderId;
+  final MessageType type;
+  final String content;
+  final Map<String, dynamic>? metadata;
+  final bool isRead;
+  final DateTime createdAt;
+  final User? sender;
+
+  ChatMessage({
+    required this.id,
+    required this.sessionId,
+    required this.senderId,
+    required this.type,
+    required this.content,
+    this.metadata,
+    required this.isRead,
+    required this.createdAt,
+    this.sender,
+  });
+
+  factory ChatMessage.fromJson(Map<String, dynamic> json) {
+    // Parser string to enum
+    MessageType parsedType = MessageType.TEXT;
+    if (json['type'] == 'IMAGE') parsedType = MessageType.IMAGE;
+    if (json['type'] == 'QUOTE_CARD') parsedType = MessageType.QUOTE_CARD;
+
+    return ChatMessage(
+      id: json['id'],
+      sessionId: json['sessionId'],
+      senderId: json['senderId'],
+      type: parsedType,
+      content: json['content'],
+      metadata: json['metadata'],
+      isRead: json['isRead'] ?? false,
+      createdAt: DateTime.parse(json['createdAt']),
+      sender: json['sender'] != null ? User.fromJson(json['sender']) : null,
+    );
+  }
+}

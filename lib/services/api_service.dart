@@ -29,21 +29,29 @@ class ApiService {
   // AUTH APIs (không cần token)
   // ─────────────────────────────────────────────────────────────────
 
- static Future<Map<String, dynamic>> register(Map<String, dynamic> data) async {
+  static Future<Map<String, dynamic>> register(
+    Map<String, dynamic> data,
+  ) async {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/auth/register'),
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        headers: {'Content-Type': 'application/json'},
         body: jsonEncode(data),
       );
 
-      // Chuyển đổi body từ chuỗi JSON sang Map để Flutter dùng được
-      return jsonDecode(response.body) as Map<String, dynamic>;
+      final responseBody = jsonDecode(response.body);
+
+      // Nếu server báo lỗi (SĐT đã tồn tại, lỗi validate...)
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final errorMessage = responseBody['message'] ?? 'Đăng ký thất bại';
+        throw Exception(errorMessage); // Ném lỗi ra cho giao diện bắt
+      }
+
+      return responseBody as Map<String, dynamic>;
     } catch (e) {
       debugPrint("Lỗi ApiService Register: $e");
-      return {"message": "Không thể kết nối đến máy chủ"};
+      // Quăng thẳng lỗi ra ngoài để UI hiển thị SnackBar
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
     }
   }
 
@@ -51,12 +59,26 @@ class ApiService {
     String phone,
     String password,
   ) async {
-    final response = await http.post(
-      Uri.parse('$baseUrl/auth/login'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'phoneNumber': phone, 'password': password}),
-    );
-    return jsonDecode(response.body) as Map<String, dynamic>;
+    try {
+      final response = await http.post(
+        Uri.parse('$baseUrl/auth/login'),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({'phoneNumber': phone, 'password': password}),
+      );
+
+      final responseBody = jsonDecode(response.body);
+
+      // Nếu sai pass hoặc SĐT chưa đăng ký
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final errorMessage = responseBody['message'] ?? 'Đăng nhập thất bại';
+        throw Exception(errorMessage); // Ném lỗi ra cho UI
+      }
+
+      return responseBody as Map<String, dynamic>;
+    } catch (e) {
+      debugPrint("Lỗi ApiService Login: $e");
+      throw Exception(e.toString().replaceAll('Exception: ', ''));
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────
@@ -129,6 +151,83 @@ class ApiService {
         summary: map['aiSummary'] as String? ?? '',
       );
     }).toList();
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // REALTIME CHAT APIs (1-1)
+  // ─────────────────────────────────────────────────────────────────
+
+  /// Lấy lịch sử tin nhắn của một phiên chat cụ thể
+  static Future<List<dynamic>> getChatMessages(int sessionId) async {
+    final headers = await _getHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/chats/$sessionId/messages'),
+      headers: headers,
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể tải tin nhắn.');
+    }
+
+    final data = jsonDecode(response.body);
+    // API trả về mảng trực tiếp hoặc data.messages tùy thiết kế backend
+    // Giả sử API trả về trực tiếp mảng (hoặc có data bọc ngoài)
+    if (data is List) {
+      return data;
+    } else if (data['data'] != null) {
+      return data['data']; // Format thường dùng khi có pagination
+    }
+    return [];
+  }
+
+  /// Upload ảnh trong phiên chat lên Cloudflare R2 thông qua REST
+  static Future<Map<String, dynamic>> uploadChatImage(
+      int sessionId, Uint8List fileBytes, String fileName) async {
+    final token = await _secureStorage.read(key: 'access_token');
+    
+    var request = http.MultipartRequest(
+      'POST',
+      Uri.parse('$baseUrl/chats/$sessionId/image'),
+    );
+
+    if (token != null) {
+      request.headers['Authorization'] = 'Bearer $token';
+    }
+
+    request.files.add(
+      http.MultipartFile.fromBytes(
+        'file',
+        fileBytes,
+        filename: fileName,
+      ),
+    );
+
+    final streamedResponse = await request.send();
+    final response = await http.Response.fromStream(streamedResponse);
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      String errorMessage = 'Upload ảnh thất bại.';
+      try {
+        final body = jsonDecode(response.body);
+        errorMessage = body['message'] ?? errorMessage;
+      } catch (_) {}
+      throw Exception(errorMessage);
+    }
+
+    return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
+  /// Chấp nhận một báo giá
+  static Future<void> acceptQuote(int quoteId) async {
+    final headers = await _getHeaders();
+    final response = await http.patch(
+      Uri.parse('$baseUrl/quotes/$quoteId/accept'),
+      headers: headers,
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Chấp nhận báo giá thất bại. Vui lòng thử lại.');
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────
