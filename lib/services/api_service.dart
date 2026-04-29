@@ -217,16 +217,17 @@ class ApiService {
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
-  /// Chấp nhận một báo giá
-  static Future<void> acceptQuote(int quoteId) async {
+  /// Cập nhật trạng thái báo giá
+  static Future<void> updateQuoteStatus(int messageId, String status) async {
     final headers = await _getHeaders();
     final response = await http.patch(
-      Uri.parse('$baseUrl/quotes/$quoteId/accept'),
+      Uri.parse('$baseUrl/chats/messages/$messageId/quote'),
       headers: headers,
+      body: jsonEncode({'status': status}),
     );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception('Chấp nhận báo giá thất bại. Vui lòng thử lại.');
+      throw Exception('Cập nhật trạng thái báo giá thất bại. Vui lòng thử lại.');
     }
   }
 

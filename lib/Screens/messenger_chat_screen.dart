@@ -7,9 +7,12 @@ import 'package:jwt_decoder/jwt_decoder.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:async';
 
+import 'package:url_launcher/url_launcher.dart';
+
 import '../models/chat_message.dart';
 import '../services/chat_socket_service.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 
 class MessengerChatScreen extends StatefulWidget {
   final int sessionId;
@@ -35,11 +38,12 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
   late ChatSocketService _socketService;
   StreamSubscription? _messageSubscription;
   StreamSubscription? _connectionSubscription;
+  StreamSubscription? _quoteSubscription;
 
   int? currentUserId;
   bool _isTyping = false;
   bool _isLoadingHistory = true;
-  bool _isUploadingImage = false;
+  bool _isUploadingMedia = false;
   String _connectionStatus = 'Đang kết nối...';
 
   // Danh sách tin nhắn thật
@@ -58,7 +62,8 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
       if (token != null && !JwtDecoder.isExpired(token)) {
         final decodedToken = JwtDecoder.decode(token);
         setState(() {
-          currentUserId = decodedToken['sub']; // sub thường chứa userId
+          // Ép kiểu sang int an toàn từ sub (có thể là String hoặc int)
+          currentUserId = int.tryParse(decodedToken['sub'].toString());
         });
       } else {
         debugPrint("Token hết hạn hoặc không tồn tại.");
@@ -89,8 +94,45 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
           final newMessage = ChatMessage.fromJson(data);
           // Đẩy vào đầu danh sách (do reverse = true)
           _messages.insert(0, newMessage);
+          
+          // Bắn thông báo nếu tin nhắn là của thợ (không phải của mình)
+          debugPrint("🔔 Kiểm tra thông báo: senderId=${newMessage.senderId}, currentUserId=$currentUserId");
+          
+          if (newMessage.senderId.toString() != currentUserId.toString()) {
+            debugPrint("🚀 Đang gọi NotificationService.showNewMessageNotification...");
+            String body = newMessage.content;
+            if (newMessage.type.toString().contains('IMAGE') || data['type'] == 'IMAGE') {
+              body = '[Hình ảnh]';
+            } else if (newMessage.type.toString().contains('VIDEO') || data['type'] == 'VIDEO') {
+              body = '[Video]';
+            } else if (newMessage.type.toString().contains('QUOTE_CARD') || data['type'] == 'QUOTE_CARD') {
+              body = '[Yêu cầu báo giá]';
+            }
+            NotificationService.showNewMessageNotification(
+              newMessage.sender?.fullName ?? widget.receiver.fullName,
+              body,
+            );
+          }
         });
         _scrollToBottom();
+      }
+    });
+
+    _quoteSubscription = _socketService.onQuoteUpdated.listen((data) {
+      if (mounted) {
+        setState(() {
+          final messageId = data['messageId'];
+          final status = data['status'];
+          final index = _messages.indexWhere((m) => m.id == messageId);
+          if (index != -1) {
+            final msg = _messages[index];
+            if (msg.metadata != null) {
+              msg.metadata!['quoteStatus'] = status;
+            } else {
+              msg.metadata = {'quoteStatus': status};
+            }
+          }
+        });
       }
     });
 
@@ -123,6 +165,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
   void dispose() {
     _messageSubscription?.cancel();
     _connectionSubscription?.cancel();
+    _quoteSubscription?.cancel();
     _socketService.disconnect();
     _socketService.dispose();
     _textController.dispose();
@@ -161,30 +204,36 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     _socketService.sendMessage(widget.sessionId, text, 'TEXT');
   }
 
-  Future<void> _handlePickImage() async {
+  Future<void> _handlePickMedia({required ImageSource source, required bool isVideo}) async {
     try {
-      final XFile? image = await _picker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 70, // Nén bớt ảnh
-      );
+      XFile? file;
+      if (isVideo) {
+        // Chỉ chọn video
+        file = await _picker.pickVideo(source: source);
+      } else {
+        // Chỉ chọn ảnh
+        file = await _picker.pickImage(
+          source: source,
+          imageQuality: 70,
+        );
+      }
 
-      if (image == null) return;
+      if (file == null) return;
 
-      setState(() => _isUploadingImage = true);
+      setState(() => _isUploadingMedia = true);
 
-      final bytes = await image.readAsBytes();
-      final fileName = image.name;
+      final bytes = await file.readAsBytes();
+      final fileName = file.name;
 
       // Gọi API Upload qua REST (Multipart)
       await ApiService.uploadChatImage(widget.sessionId, bytes, fileName);
       
       // Upload thành công, Backend sẽ tự phát sự kiện 'new_message' qua Socket
-      // nên ta không cần _messages.insert ở đây
       
-      setState(() => _isUploadingImage = false);
+      setState(() => _isUploadingMedia = false);
 
     } catch (e) {
-      setState(() => _isUploadingImage = false);
+      setState(() => _isUploadingMedia = false);
       _showSnackBar(e.toString().replaceAll('Exception: ', ''), Colors.red);
     }
   }
@@ -215,10 +264,17 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                           },
                         ),
             ),
-            if (_isUploadingImage)
-               const Padding(
-                 padding: EdgeInsets.all(8.0),
-                 child: Text("Đang tải ảnh lên...", style: TextStyle(color: Colors.grey, fontSize: 12)),
+            if (_isUploadingMedia)
+               Padding(
+                 padding: const EdgeInsets.all(8.0),
+                 child: Row(
+                   mainAxisAlignment: MainAxisAlignment.center,
+                   children: [
+                     SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: primaryOrange, strokeWidth: 2)),
+                     const SizedBox(width: 8),
+                     const Text("Đang tải tệp lên...", style: TextStyle(color: Colors.grey, fontSize: 12)),
+                   ],
+                 ),
                ),
             _buildBottomInput(),
           ],
@@ -396,10 +452,42 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
             ),
           ),
         );
+      case MessageType.VIDEO:
+        return GestureDetector(
+          onTap: () async {
+            final url = Uri.parse(message.content);
+            if (await canLaunchUrl(url)) {
+              await launchUrl(url, mode: LaunchMode.externalApplication);
+            } else {
+              if (context.mounted) _showSnackBar("Không thể mở video", Colors.red);
+            }
+          },
+          child: Container(
+            width: 200,
+            height: 150,
+            decoration: BoxDecoration(
+              color: Colors.black,
+              borderRadius: BorderRadius.only(
+                topLeft: const Radius.circular(15),
+                topRight: const Radius.circular(15),
+                bottomLeft: Radius.circular(isMe ? 15 : 5),
+                bottomRight: Radius.circular(isMe ? 5 : 15),
+              ),
+            ),
+            child: const Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.play_circle_fill, color: Colors.white, size: 50),
+                SizedBox(height: 8),
+                Text("Video - Nhấn để xem", style: TextStyle(color: Colors.white, fontSize: 12)),
+              ],
+            ),
+          ),
+        );
       case MessageType.QUOTE_CARD:
         final title = message.metadata?['title'] ?? 'Yêu cầu báo giá';
         final amount = message.metadata?['amount'] ?? 0;
-        final quoteId = message.metadata?['quoteId'];
+        final quoteStatus = message.metadata?['quoteStatus'];
         
         return Container(
           width: 260,
@@ -447,13 +535,27 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                 ),
               ),
               const SizedBox(height: 12),
-              if (!isMe)
+              if (quoteStatus == 'ACCEPTED')
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text('✅ Đã chấp nhận báo giá', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 14)),
+                  ),
+                )
+              else if (quoteStatus == 'REJECTED')
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 8),
+                    child: Text('❌ Đã từ chối', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 14)),
+                  ),
+                )
+              else if (!isMe)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                   children: [
                     Expanded(
                       child: ElevatedButton(
-                        onPressed: () {},
+                        onPressed: () => _showRejectQuoteDialog(context, message.id, title, amount),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.grey[300],
                           foregroundColor: Colors.black87,
@@ -466,7 +568,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: ElevatedButton(
-                        onPressed: () => _showAcceptQuoteDialog(context, quoteId ?? 0, title, amount),
+                        onPressed: () => _showAcceptQuoteDialog(context, message.id, title, amount),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: primaryOrange,
                           foregroundColor: Colors.white,
@@ -484,7 +586,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     }
   }
 
-  void _showAcceptQuoteDialog(BuildContext context, int quoteId, String title, int amount) {
+  void _showAcceptQuoteDialog(BuildContext context, int messageId, String title, int amount) {
     showDialog(
       context: context,
       builder: (BuildContext context) {
@@ -509,7 +611,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                 Navigator.of(context).pop(); // Đóng dialog
                 
                 try {
-                  await ApiService.acceptQuote(quoteId);
+                  await ApiService.updateQuoteStatus(messageId, 'ACCEPTED');
                   if (mounted) {
                     _showSnackBar('Đã chấp nhận báo giá thành công!');
                   }
@@ -526,6 +628,94 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     );
   }
 
+  void _showRejectQuoteDialog(BuildContext context, int messageId, String title, int amount) {
+    showDialog(
+      context: context,
+      builder: (BuildContext context) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+          title: const Text('Từ chối báo giá'),
+          content: Text('Bạn có chắc chắn muốn từ chối báo giá này không?\n\n$title\n${_formatCurrency(amount)}'),
+          actions: [
+            TextButton(
+              child: const Text('Hủy', style: TextStyle(color: Colors.grey)),
+              onPressed: () {
+                Navigator.of(context).pop();
+              },
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                foregroundColor: Colors.white,
+              ),
+              child: const Text('Từ chối'),
+              onPressed: () async {
+                Navigator.of(context).pop(); // Đóng dialog
+                
+                try {
+                  await ApiService.updateQuoteStatus(messageId, 'REJECTED');
+                  if (mounted) {
+                    _showSnackBar('Đã từ chối báo giá!');
+                  }
+                } catch (e) {
+                  if (mounted) {
+                    _showSnackBar(e.toString().replaceAll('Exception: ', ''), Colors.red);
+                  }
+                }
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  void _showAttachmentBottomSheet() {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (BuildContext context) {
+        return SafeArea(
+          child: Wrap(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(16.0),
+                child: Text('Tùy chọn đính kèm', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: primaryOrange)),
+              ),
+              ListTile(
+                leading: const Icon(Icons.camera_alt, color: Colors.blue),
+                title: const Text('Chụp ảnh'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _handlePickMedia(source: ImageSource.camera, isVideo: false);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.image, color: Colors.green),
+                title: const Text('Chọn ảnh từ thư viện'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _handlePickMedia(source: ImageSource.gallery, isVideo: false);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.videocam, color: Colors.red),
+                title: const Text('Chọn video từ thư viện'),
+                onTap: () {
+                  Navigator.pop(context);
+                  _handlePickMedia(source: ImageSource.gallery, isVideo: true);
+                },
+              ),
+              const SizedBox(height: 10),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   Widget _buildBottomInput() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
@@ -536,13 +726,10 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
         child: Row(
           children: [
             IconButton(
-              icon: Icon(Icons.camera_alt, color: primaryOrange),
-              onPressed: () {},
+              icon: Icon(Icons.add_circle, color: primaryOrange, size: 28),
+              onPressed: _isLoadingHistory ? null : _showAttachmentBottomSheet,
             ),
-            IconButton(
-              icon: Icon(Icons.image, color: primaryOrange),
-              onPressed: _isLoadingHistory ? null : _handlePickImage,
-            ),
+            const SizedBox(width: 4),
             Expanded(
               child: TextField(
                 controller: _textController,

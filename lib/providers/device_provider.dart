@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/device.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 
 class DeviceProvider extends ChangeNotifier {
   List<Device> _devices = [];
@@ -15,6 +16,11 @@ class DeviceProvider extends ChangeNotifier {
 
     try {
       _devices = await ApiService.getDevices();
+      
+      // Tự động lên lịch nhắc nhở bảo trì thực tế
+      for (var device in _devices) {
+        NotificationService.scheduleDeviceMaintenance(device);
+      }
     } catch (e) {
       debugPrint("Lỗi khi fetch devices: $e");
     } finally {
