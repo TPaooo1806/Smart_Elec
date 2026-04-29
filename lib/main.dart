@@ -6,6 +6,7 @@ import 'Screens/splash.dart';
 import 'screens/login_screen.dart';
 import 'screens/register_screen.dart';
 import 'screens/main_screen.dart';
+import 'services/notification_service.dart';
 
 Future<void> main() async {
   // 1. Khởi tạo Flutter Engine trước khi chạy các lệnh async
@@ -17,6 +18,13 @@ Future<void> main() async {
     print("✅ Load .env thành công");
   } catch (e) {
     print("❌ Lỗi load .env (App vẫn sẽ chạy tiếp): $e");
+  }
+
+  // Khởi tạo Local Notification Service
+  try {
+    await NotificationService.initialize();
+  } catch (e) {
+    print("Lỗi khởi tạo NotificationService: $e");
   }
 
   // 3. Chạy App

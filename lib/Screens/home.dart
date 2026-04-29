@@ -5,6 +5,11 @@ import '../services/api_service.dart'; // Đã thay storage_service → api_serv
 import '../models/repair_case.dart';
 import 'repair_detail_screen.dart';
 import 'repair_history_screen.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:jwt_decoder/jwt_decoder.dart';
+import 'package:provider/provider.dart';
+import '../providers/device_provider.dart';
+import '../services/notification_service.dart'; // Sẽ tạo file này sau
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -15,12 +20,36 @@ class HomeScreen extends StatefulWidget {
 
 class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<RepairCase> _recentRepairs = [];
+  String _fullName = "Bạn";
+  final _secureStorage = const FlutterSecureStorage();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     loadHistory();
+    _loadUserInfo();
+    
+    // Tải danh sách thiết bị để kiểm tra bảo trì
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Provider.of<DeviceProvider>(context, listen: false).fetchDevices();
+    });
+  }
+
+  Future<void> _loadUserInfo() async {
+    try {
+      final token = await _secureStorage.read(key: 'access_token');
+      if (token != null && !JwtDecoder.isExpired(token)) {
+        final decodedToken = JwtDecoder.decode(token);
+        if (mounted) {
+          setState(() {
+            _fullName = decodedToken['fullName'] ?? "Bạn";
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint("Lỗi đọc token: $e");
+    }
   }
 
   @override
@@ -66,9 +95,9 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: Column(
             children: [
               const SizedBox(height: 10),
-              const HeaderSection(),
+              HeaderSection(fullName: _fullName),
               const SizedBox(height: 20),
-              AiBanner(onTap: _openChat),
+              const MaintenanceAlertCard(),
               const SizedBox(height: 24),
               CategoryHorizontal(
                 onCategoryTap: (deviceName) {
@@ -107,7 +136,8 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 // BẠN DÁN CÁC WIDGET: HeaderSection, AiBanner, CategoryHorizontal, RecentRepairSection Ở ĐÂY NHƯ CŨ (Mình lược bớt để code không bị quá dài)
 
 class HeaderSection extends StatelessWidget {
-  const HeaderSection({super.key});
+  final String fullName;
+  const HeaderSection({super.key, required this.fullName});
 
   @override
   Widget build(BuildContext context) {
@@ -126,20 +156,20 @@ class HeaderSection extends StatelessWidget {
             child: const Center(child: Icon(Icons.person, color: Colors.grey)),
           ),
           const SizedBox(width: 12),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  "Chào Thái Bảo 👋",
-                  style: TextStyle(
+                  "Chào $fullName 👋",
+                  style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
                     color: Color(0xff0B1B4D),
                   ),
                 ),
-                SizedBox(height: 4),
-                Text(
+                const SizedBox(height: 4),
+                const Text(
                   "Hôm nay thiết bị nhà bạn thế nào?",
                   style: TextStyle(color: Colors.grey, fontSize: 13),
                 ),
@@ -171,103 +201,102 @@ class HeaderSection extends StatelessWidget {
   }
 }
 
-class AiBanner extends StatelessWidget {
-  final VoidCallback onTap;
-  const AiBanner({super.key, required this.onTap});
+class MaintenanceAlertCard extends StatelessWidget {
+  const MaintenanceAlertCard({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Container(
-        clipBehavior: Clip.hardEdge,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          gradient: const LinearGradient(
-            colors: [Color(0xff0B1B4D), Color(0xff1A3673)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xff0B1B4D).withOpacity(0.3),
-              blurRadius: 15,
-              offset: const Offset(0, 8),
-            ),
-          ],
-        ),
-        child: Stack(
-          children: [
-            Positioned(
-              right: -20,
-              top: -20,
-              child: Icon(
-                Icons.memory,
-                size: 120,
-                color: Colors.white.withOpacity(0.05),
+    return Consumer<DeviceProvider>(
+      builder: (context, provider, child) {
+        int warningCount = 0;
+        final now = DateTime.now();
+        
+        for (var device in provider.devices) {
+          if (device.nextMaintenanceDate != null) {
+            final daysUntil = device.nextMaintenanceDate!.difference(now).inDays;
+            if (daysUntil <= 15) {
+              warningCount++;
+            }
+          }
+        }
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Container(
+            clipBehavior: Clip.hardEdge,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(20),
+              gradient: const LinearGradient(
+                colors: [Color(0xff0B1B4D), Color(0xff1A3673)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xff0B1B4D).withOpacity(0.3),
+                  blurRadius: 15,
+                  offset: const Offset(0, 8),
+                ),
+              ],
             ),
-            Positioned(
-              left: 60,
-              bottom: -15,
-              child: Icon(
-                Icons.electrical_services,
-                size: 80,
-                color: Colors.white.withOpacity(0.04),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    "Cần sửa thiết bị?",
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    "Chẩn đoán nhanh bằng AI siêu tốc",
-                    style: TextStyle(color: Colors.white70, fontSize: 14),
-                  ),
-                  const SizedBox(height: 20),
-                  GestureDetector(
-                    onTap: onTap,
-                    child: Container(
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(24),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withOpacity(0.1),
-                            blurRadius: 8,
-                            offset: const Offset(0, 4),
+            child: Stack(
+              children: [
+                // Circuit Pattern mờ (Dùng các Icon điện tử xếp chồng)
+                Positioned(
+                  right: -20,
+                  top: -20,
+                  child: Icon(Icons.memory, size: 120, color: Colors.white.withOpacity(0.05)),
+                ),
+                Positioned(
+                  left: 60,
+                  bottom: -15,
+                  child: Icon(Icons.router, size: 80, color: Colors.white.withOpacity(0.04)),
+                ),
+                Positioned(
+                  right: 40,
+                  bottom: -10,
+                  child: Icon(Icons.settings_input_component, size: 100, color: Colors.white.withOpacity(0.03)),
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            warningCount > 0 ? Icons.warning_amber_rounded : Icons.check_circle_outline, 
+                            color: warningCount > 0 ? Colors.orangeAccent : Colors.greenAccent,
+                            size: 28,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            warningCount > 0 ? "Cảnh báo bảo trì" : "Tất cả đều ổn!",
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ],
                       ),
-                      child: const Center(
-                        child: Text(
-                          "⚡ Hỏi AI ngay ⚡",
-                          style: TextStyle(
-                            color: Color(0xff0B1B4D),
-                            fontWeight: FontWeight.bold,
-                            fontSize: 16,
-                          ),
-                        ),
+                      const SizedBox(height: 12),
+                      Text(
+                        warningCount > 0 
+                            ? "Bạn có $warningCount thiết bị sắp đến hạn bảo trì. Vui lòng kiểm tra ở Kho thiết bị."
+                            : "Các thiết bị trong nhà vẫn đang hoạt động ổn định. SmartElec luôn đồng hành cùng bạn.",
+                        style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.4),
                       ),
-                    ),
+                      const SizedBox(height: 20),
+                      
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }

@@ -13,9 +13,12 @@ class ChatSocketService {
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<String> _connectionStatusController =
       StreamController<String>.broadcast();
+  final StreamController<Map<String, dynamic>> _quoteUpdatedController =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   Stream<Map<String, dynamic>> get onNewMessage => _messageController.stream;
   Stream<String> get connectionStatus => _connectionStatusController.stream;
+  Stream<Map<String, dynamic>> get onQuoteUpdated => _quoteUpdatedController.stream;
 
   /// Kết nối tới Server Socket
   Future<void> connect(int sessionId) async {
@@ -64,9 +67,10 @@ class ChatSocketService {
       _messageController.add(data); // Đẩy vào stream cho UI nhận
     });
 
-    // Các event phụ khác nếu cần (vd: thông báo báo giá đã được duyệt...)
-    _socket?.on('quote_accepted', (data) {
-       // Xử lý báo giá được chấp nhận nếu Backend có emit
+    // Lắng nghe sự kiện báo giá được cập nhật
+    _socket?.on('quote_updated', (data) {
+      debugPrint('💰 ChatSocketService: Báo giá được cập nhật: $data');
+      _quoteUpdatedController.add(data);
     });
   }
 
@@ -115,5 +119,6 @@ class ChatSocketService {
   void dispose() {
     _messageController.close();
     _connectionStatusController.close();
+    _quoteUpdatedController.close();
   }
 }

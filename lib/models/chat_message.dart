@@ -1,4 +1,4 @@
-enum MessageType { TEXT, IMAGE, QUOTE_CARD }
+enum MessageType { TEXT, IMAGE, VIDEO, QUOTE_CARD }
 
 class User {
   final int id;
@@ -29,7 +29,7 @@ class ChatMessage {
   final int senderId;
   final MessageType type;
   final String content;
-  final Map<String, dynamic>? metadata;
+  Map<String, dynamic>? metadata;
   final bool isRead;
   final DateTime createdAt;
   final User? sender;
@@ -50,6 +50,7 @@ class ChatMessage {
     // Parser string to enum
     MessageType parsedType = MessageType.TEXT;
     if (json['type'] == 'IMAGE') parsedType = MessageType.IMAGE;
+    if (json['type'] == 'VIDEO') parsedType = MessageType.VIDEO;
     if (json['type'] == 'QUOTE_CARD') parsedType = MessageType.QUOTE_CARD;
 
     return ChatMessage(
