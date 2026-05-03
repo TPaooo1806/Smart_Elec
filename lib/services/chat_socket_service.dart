@@ -5,8 +5,14 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class ChatSocketService {
+  static final ChatSocketService _instance = ChatSocketService._internal();
+  factory ChatSocketService() => _instance;
+  ChatSocketService._internal();
+
   IO.Socket? _socket;
   final _secureStorage = const FlutterSecureStorage();
+
+  bool get isConnected => _socket?.connected ?? false;
 
   // Streams để UI có thể lắng nghe
   final StreamController<Map<String, dynamic>> _messageController =
@@ -15,13 +21,27 @@ class ChatSocketService {
       StreamController<String>.broadcast();
   final StreamController<Map<String, dynamic>> _quoteUpdatedController =
       StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _inboxController =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   Stream<Map<String, dynamic>> get onNewMessage => _messageController.stream;
   Stream<String> get connectionStatus => _connectionStatusController.stream;
-  Stream<Map<String, dynamic>> get onQuoteUpdated => _quoteUpdatedController.stream;
+  Stream<Map<String, dynamic>> get onQuoteUpdated =>
+      _quoteUpdatedController.stream;
+  Stream<Map<String, dynamic>> get onInboxUpdate => _inboxController.stream;
 
   /// Kết nối tới Server Socket
-  Future<void> connect(int sessionId) async {
+  Future<void> connect(int? sessionId) async {
+    // Nếu đã kết nối rồi thì không kết nối lại nữa, chỉ join room nếu cần
+    if (_socket != null && _socket!.connected) {
+      debugPrint("ℹ️ ChatSocketService: Đã có kết nối, chỉ thực hiện join room nếu cần");
+      _connectionStatusController.add('Đã kết nối');
+      if (sessionId != null) {
+        joinRoom(sessionId);
+      }
+      return;
+    }
+
     final token = await _secureStorage.read(key: 'access_token');
     if (token == null) {
       debugPrint("❌ ChatSocketService: Không có token để kết nối Socket");
@@ -46,9 +66,11 @@ class ChatSocketService {
     _socket?.onConnect((_) {
       debugPrint('✅ ChatSocketService: Đã kết nối Socket ID: ${_socket?.id}');
       _connectionStatusController.add('Đã kết nối');
-      
-      // Vừa kết nối xong thì tự động join room luôn
-      joinRoom(sessionId);
+
+      // Vừa kết nối xong thì tự động join room luôn (nếu có sessionId)
+      if (sessionId != null) {
+        joinRoom(sessionId);
+      }
     });
 
     _socket?.onDisconnect((_) {
@@ -61,10 +83,16 @@ class ChatSocketService {
       _connectionStatusController.add('Lỗi kết nối');
     });
 
-    // Lắng nghe sự kiện có tin nhắn mới từ Server
+    // Lắng nghe sự kiện có tin nhắn mới từ Server (trong phòng chat)
     _socket?.on('new_message', (data) {
       debugPrint('📩 ChatSocketService: Nhận tin nhắn mới: $data');
       _messageController.add(data); // Đẩy vào stream cho UI nhận
+    });
+
+    // Lắng nghe sự kiện cập nhật hộp thư (real-time inbox)
+    _socket?.on('inbox_update', (data) {
+      debugPrint('📨 ChatSocketService: Cập nhật hộp thư: $data');
+      _inboxController.add(data);
     });
 
     // Lắng nghe sự kiện báo giá được cập nhật
@@ -84,7 +112,12 @@ class ChatSocketService {
   }
 
   /// Gửi tin nhắn Text qua Socket
-  void sendMessage(int sessionId, String content, String type, {Map<String, dynamic>? metadata}) {
+  void sendMessage(
+    int sessionId,
+    String content,
+    String type, {
+    Map<String, dynamic>? metadata,
+  }) {
     if (_socket != null && _socket!.connected) {
       final payload = {
         'sessionId': sessionId,
@@ -120,5 +153,6 @@ class ChatSocketService {
     _messageController.close();
     _connectionStatusController.close();
     _quoteUpdatedController.close();
+    _inboxController.close();
   }
 }

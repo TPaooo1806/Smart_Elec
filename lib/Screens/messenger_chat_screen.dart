@@ -80,7 +80,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
 
     // 3. Khởi tạo và kết nối Socket
     _socketService = ChatSocketService();
-    
+
     _connectionSubscription = _socketService.connectionStatus.listen((status) {
       if (mounted) {
         setState(() => _connectionStatus = status);
@@ -90,22 +90,42 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     _messageSubscription = _socketService.onNewMessage.listen((data) {
       if (mounted) {
         setState(() {
-          // Parse data sang ChatMessage
           final newMessage = ChatMessage.fromJson(data);
-          // Đẩy vào đầu danh sách (do reverse = true)
-          _messages.insert(0, newMessage);
-          
-          // Bắn thông báo nếu tin nhắn là của thợ (không phải của mình)
-          debugPrint("🔔 Kiểm tra thông báo: senderId=${newMessage.senderId}, currentUserId=$currentUserId");
-          
-          if (newMessage.senderId.toString() != currentUserId.toString()) {
-            debugPrint("🚀 Đang gọi NotificationService.showNewMessageNotification...");
+
+          // Kiểm tra xem tin nhắn đã tồn tại chưa (tránh trùng lặp do Optimistic Update)
+          final isFromMe =
+              newMessage.senderId.toString() == currentUserId.toString();
+
+          if (isFromMe) {
+            // Nếu là tin nhắn của mình, tìm tin nhắn tạm thời có cùng nội dung để thay thế/xóa
+            final tempIndex = _messages.indexWhere(
+              (m) =>
+                  m.senderId == currentUserId &&
+                  m.content == newMessage.content &&
+                  m.id > 1000000, // Giả định ID tạm là timestamp rất lớn
+            );
+
+            if (tempIndex != -1) {
+              _messages.removeAt(tempIndex);
+            }
+          }
+
+          // Kiểm tra trùng ID thực tế
+          if (!_messages.any((m) => m.id == newMessage.id)) {
+            _messages.insert(0, newMessage);
+          }
+
+          // Bắn thông báo nếu tin nhắn là của đối phương
+          if (!isFromMe) {
             String body = newMessage.content;
-            if (newMessage.type.toString().contains('IMAGE') || data['type'] == 'IMAGE') {
+            if (newMessage.type.toString().contains('IMAGE') ||
+                data['type'] == 'IMAGE') {
               body = '[Hình ảnh]';
-            } else if (newMessage.type.toString().contains('VIDEO') || data['type'] == 'VIDEO') {
+            } else if (newMessage.type.toString().contains('VIDEO') ||
+                data['type'] == 'VIDEO') {
               body = '[Video]';
-            } else if (newMessage.type.toString().contains('QUOTE_CARD') || data['type'] == 'QUOTE_CARD') {
+            } else if (newMessage.type.toString().contains('QUOTE_CARD') ||
+                data['type'] == 'QUOTE_CARD') {
               body = '[Yêu cầu báo giá]';
             }
             NotificationService.showNewMessageNotification(
@@ -146,7 +166,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
         setState(() {
           // Parse array JSON sang danh sách ChatMessage
           final parsed = rawData.map((e) => ChatMessage.fromJson(e)).toList();
-          // API thường trả về tin cũ nhất ở đầu. 
+          // API thường trả về tin cũ nhất ở đầu.
           // Vì ListView reverse: true nên ta phải đảo ngược mảng để tin mới nhất nằm ở index 0
           _messages.addAll(parsed.reversed);
           _isLoadingHistory = false;
@@ -166,8 +186,6 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     _messageSubscription?.cancel();
     _connectionSubscription?.cancel();
     _quoteSubscription?.cancel();
-    _socketService.disconnect();
-    _socketService.dispose();
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -200,11 +218,32 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     _textController.clear();
     setState(() => _isTyping = false);
 
-    // Gửi qua Socket
+    // 1. Cập nhật UI ngay lập tức (Optimistic Update)
+    // Tạo một tin nhắn tạm thời để hiển thị ngay
+    final temporaryMessage = ChatMessage(
+      id: DateTime.now().millisecondsSinceEpoch, // ID tạm
+      sessionId: widget.sessionId,
+      senderId: currentUserId ?? 0,
+      type: MessageType.TEXT,
+      content: text,
+      createdAt: DateTime.now(),
+      sender: null,
+      isRead: false, // Sẽ được cập nhật khi socket phản hồi
+    );
+
+    setState(() {
+      _messages.insert(0, temporaryMessage);
+    });
+    _scrollToBottom();
+
+    // 2. Gửi qua Socket
     _socketService.sendMessage(widget.sessionId, text, 'TEXT');
   }
 
-  Future<void> _handlePickMedia({required ImageSource source, required bool isVideo}) async {
+  Future<void> _handlePickMedia({
+    required ImageSource source,
+    required bool isVideo,
+  }) async {
     try {
       XFile? file;
       if (isVideo) {
@@ -212,10 +251,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
         file = await _picker.pickVideo(source: source);
       } else {
         // Chỉ chọn ảnh
-        file = await _picker.pickImage(
-          source: source,
-          imageQuality: 70,
-        );
+        file = await _picker.pickImage(source: source, imageQuality: 70);
       }
 
       if (file == null) return;
@@ -227,11 +263,10 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
 
       // Gọi API Upload qua REST (Multipart)
       await ApiService.uploadChatImage(widget.sessionId, bytes, fileName);
-      
-      // Upload thành công, Backend sẽ tự phát sự kiện 'new_message' qua Socket
-      
-      setState(() => _isUploadingMedia = false);
 
+      // Upload thành công, Backend sẽ tự phát sự kiện 'new_message' qua Socket
+
+      setState(() => _isUploadingMedia = false);
     } catch (e) {
       setState(() => _isUploadingMedia = false);
       _showSnackBar(e.toString().replaceAll('Exception: ', ''), Colors.red);
@@ -249,33 +284,53 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
             _buildConnectionBanner(),
             Expanded(
               child: _isLoadingHistory
-                  ? Center(child: CircularProgressIndicator(color: primaryOrange))
+                  ? Center(
+                      child: CircularProgressIndicator(color: primaryOrange),
+                    )
                   : _messages.isEmpty
-                      ? Center(child: Text("Bắt đầu cuộc trò chuyện với ${widget.receiver.fullName}", style: const TextStyle(color: Colors.grey)))
-                      : ListView.builder(
-                          controller: _scrollController,
-                          reverse: true, // Tin nhắn mới ở dưới cùng
-                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                          itemCount: _messages.length,
-                          itemBuilder: (context, index) {
-                            final message = _messages[index];
-                            final isMe = message.senderId == currentUserId;
-                            return _buildMessageBubble(message, isMe);
-                          },
-                        ),
+                  ? Center(
+                      child: Text(
+                        "Bắt đầu cuộc trò chuyện với ${widget.receiver.fullName}",
+                        style: const TextStyle(color: Colors.grey),
+                      ),
+                    )
+                  : ListView.builder(
+                      controller: _scrollController,
+                      reverse: true, // Tin nhắn mới ở dưới cùng
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      itemCount: _messages.length,
+                      itemBuilder: (context, index) {
+                        final message = _messages[index];
+                        final isMe = message.senderId == currentUserId;
+                        return _buildMessageBubble(message, isMe);
+                      },
+                    ),
             ),
             if (_isUploadingMedia)
-               Padding(
-                 padding: const EdgeInsets.all(8.0),
-                 child: Row(
-                   mainAxisAlignment: MainAxisAlignment.center,
-                   children: [
-                     SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: primaryOrange, strokeWidth: 2)),
-                     const SizedBox(width: 8),
-                     const Text("Đang tải tệp lên...", style: TextStyle(color: Colors.grey, fontSize: 12)),
-                   ],
-                 ),
-               ),
+              Padding(
+                padding: const EdgeInsets.all(8.0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        color: primaryOrange,
+                        strokeWidth: 2,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      "Đang tải tệp lên...",
+                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
             _buildBottomInput(),
           ],
         ),
@@ -315,7 +370,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                   ),
                 ),
                 Text(
-                  _connectionStatus == 'Đã kết nối' ? 'Đang hoạt động' : _connectionStatus,
+                  _connectionStatus,
                   style: TextStyle(
                     color: _connectionStatus == 'Đã kết nối' ? Colors.green : Colors.grey,
                     fontSize: 12,
@@ -341,7 +396,9 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
   }
 
   Widget _buildConnectionBanner() {
-    if (_connectionStatus == 'Đã kết nối' || _connectionStatus == 'Đang kết nối...') return const SizedBox.shrink();
+    if (_connectionStatus == 'Đã kết nối' ||
+        _connectionStatus == 'Đang kết nối...')
+      return const SizedBox.shrink();
     return Container(
       width: double.infinity,
       color: Colors.red.shade100,
@@ -357,13 +414,16 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
 
   Widget _buildMessageBubble(ChatMessage message, bool isMe) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4), 
+      padding: const EdgeInsets.only(bottom: 4),
       child: Column(
-        crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        crossAxisAlignment: isMe
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment:
-                isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
+            mainAxisAlignment: isMe
+                ? MainAxisAlignment.end
+                : MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               if (!isMe)
@@ -376,7 +436,11 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                         ? NetworkImage(message.sender!.avatarUrl!)
                         : null,
                     child: message.sender?.avatarUrl == null
-                        ? const Icon(Icons.person, color: Colors.white, size: 16)
+                        ? const Icon(
+                            Icons.person,
+                            color: Colors.white,
+                            size: 16,
+                          )
                         : null,
                   ),
                 ),
@@ -386,11 +450,13 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                       ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10)
                       : const EdgeInsets.all(0),
                   decoration: BoxDecoration(
-                    color: message.type == MessageType.IMAGE || message.type == MessageType.QUOTE_CARD
+                    color:
+                        message.type == MessageType.IMAGE ||
+                            message.type == MessageType.QUOTE_CARD
                         ? Colors.transparent
                         : isMe
-                            ? primaryOrange
-                            : Colors.grey[100],
+                        ? primaryOrange
+                        : Colors.grey[100],
                     borderRadius: BorderRadius.only(
                       topLeft: const Radius.circular(20),
                       topRight: const Radius.circular(20),
@@ -459,7 +525,8 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
             if (await canLaunchUrl(url)) {
               await launchUrl(url, mode: LaunchMode.externalApplication);
             } else {
-              if (context.mounted) _showSnackBar("Không thể mở video", Colors.red);
+              if (context.mounted)
+                _showSnackBar("Không thể mở video", Colors.red);
             }
           },
           child: Container(
@@ -479,7 +546,10 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
               children: [
                 Icon(Icons.play_circle_fill, color: Colors.white, size: 50),
                 SizedBox(height: 8),
-                Text("Video - Nhấn để xem", style: TextStyle(color: Colors.white, fontSize: 12)),
+                Text(
+                  "Video - Nhấn để xem",
+                  style: TextStyle(color: Colors.white, fontSize: 12),
+                ),
               ],
             ),
           ),
@@ -488,7 +558,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
         final title = message.metadata?['title'] ?? 'Yêu cầu báo giá';
         final amount = message.metadata?['amount'] ?? 0;
         final quoteStatus = message.metadata?['quoteStatus'];
-        
+
         return Container(
           width: 260,
           padding: const EdgeInsets.all(12),
@@ -521,10 +591,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                 ],
               ),
               const Divider(),
-              Text(
-                title,
-                style: const TextStyle(fontSize: 15, height: 1.3),
-              ),
+              Text(title, style: const TextStyle(fontSize: 15, height: 1.3)),
               const SizedBox(height: 8),
               Text(
                 _formatCurrency(amount),
@@ -539,14 +606,28 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                 const Center(
                   child: Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text('✅ Đã chấp nhận báo giá', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 14)),
+                    child: Text(
+                      '✅ Đã chấp nhận báo giá',
+                      style: TextStyle(
+                        color: Colors.green,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
                   ),
                 )
               else if (quoteStatus == 'REJECTED')
                 const Center(
                   child: Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text('❌ Đã từ chối', style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold, fontSize: 14)),
+                    child: Text(
+                      '❌ Đã từ chối',
+                      style: TextStyle(
+                        color: Colors.red,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
                   ),
                 )
               else if (!isMe)
@@ -555,7 +636,12 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                   children: [
                     Expanded(
                       child: ElevatedButton(
-                        onPressed: () => _showRejectQuoteDialog(context, message.id, title, amount),
+                        onPressed: () => _showRejectQuoteDialog(
+                          context,
+                          message.id,
+                          title,
+                          amount,
+                        ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.grey[300],
                           foregroundColor: Colors.black87,
@@ -568,7 +654,12 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: ElevatedButton(
-                        onPressed: () => _showAcceptQuoteDialog(context, message.id, title, amount),
+                        onPressed: () => _showAcceptQuoteDialog(
+                          context,
+                          message.id,
+                          title,
+                          amount,
+                        ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: primaryOrange,
                           foregroundColor: Colors.white,
@@ -586,14 +677,23 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     }
   }
 
-  void _showAcceptQuoteDialog(BuildContext context, int messageId, String title, int amount) {
+  void _showAcceptQuoteDialog(
+    BuildContext context,
+    int messageId,
+    String title,
+    int amount,
+  ) {
     showDialog(
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
           title: const Text('Xác nhận báo giá'),
-          content: Text('Bạn có chắc chắn muốn chấp nhận báo giá này không?\n\n$title\n${_formatCurrency(amount)}'),
+          content: Text(
+            'Bạn có chắc chắn muốn chấp nhận báo giá này không?\n\n$title\n${_formatCurrency(amount)}',
+          ),
           actions: [
             TextButton(
               child: const Text('Hủy', style: TextStyle(color: Colors.grey)),
@@ -609,7 +709,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
               child: const Text('Chấp nhận'),
               onPressed: () async {
                 Navigator.of(context).pop(); // Đóng dialog
-                
+
                 try {
                   await ApiService.updateQuoteStatus(messageId, 'ACCEPTED');
                   if (mounted) {
@@ -617,7 +717,10 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                   }
                 } catch (e) {
                   if (mounted) {
-                    _showSnackBar(e.toString().replaceAll('Exception: ', ''), Colors.red);
+                    _showSnackBar(
+                      e.toString().replaceAll('Exception: ', ''),
+                      Colors.red,
+                    );
                   }
                 }
               },
@@ -628,14 +731,23 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     );
   }
 
-  void _showRejectQuoteDialog(BuildContext context, int messageId, String title, int amount) {
+  void _showRejectQuoteDialog(
+    BuildContext context,
+    int messageId,
+    String title,
+    int amount,
+  ) {
     showDialog(
       context: context,
       builder: (BuildContext context) {
         return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
           title: const Text('Từ chối báo giá'),
-          content: Text('Bạn có chắc chắn muốn từ chối báo giá này không?\n\n$title\n${_formatCurrency(amount)}'),
+          content: Text(
+            'Bạn có chắc chắn muốn từ chối báo giá này không?\n\n$title\n${_formatCurrency(amount)}',
+          ),
           actions: [
             TextButton(
               child: const Text('Hủy', style: TextStyle(color: Colors.grey)),
@@ -651,7 +763,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
               child: const Text('Từ chối'),
               onPressed: () async {
                 Navigator.of(context).pop(); // Đóng dialog
-                
+
                 try {
                   await ApiService.updateQuoteStatus(messageId, 'REJECTED');
                   if (mounted) {
@@ -659,7 +771,10 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                   }
                 } catch (e) {
                   if (mounted) {
-                    _showSnackBar(e.toString().replaceAll('Exception: ', ''), Colors.red);
+                    _showSnackBar(
+                      e.toString().replaceAll('Exception: ', ''),
+                      Colors.red,
+                    );
                   }
                 }
               },
@@ -682,7 +797,14 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
             children: [
               Padding(
                 padding: const EdgeInsets.all(16.0),
-                child: Text('Tùy chọn đính kèm', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: primaryOrange)),
+                child: Text(
+                  'Tùy chọn đính kèm',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                    color: primaryOrange,
+                  ),
+                ),
               ),
               ListTile(
                 leading: const Icon(Icons.camera_alt, color: Colors.blue),
@@ -719,9 +841,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
   Widget _buildBottomInput() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-      ),
+      decoration: const BoxDecoration(color: Colors.white),
       child: SafeArea(
         child: Row(
           children: [
@@ -744,7 +864,10 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                   hintText: 'Nhắn tin...',
                   filled: true,
                   fillColor: Colors.grey[100],
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 10,
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(20),
                     borderSide: BorderSide.none,
@@ -776,6 +899,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     return amount.toString().replaceAllMapped(
           RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
           (Match m) => '${m[1]}.',
-        ) + ' đ';
+        ) +
+        ' đ';
   }
 }

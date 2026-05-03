@@ -5,6 +5,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 import 'package:smart_elec/models/device.dart';
 import '../models/repair_case.dart';
+import '../models/chat_session.dart';
 
 class ApiService {
   // Đọc baseUrl từ file .env, fallback về http://127.0.0.1:3000
@@ -157,6 +158,22 @@ class ApiService {
   // REALTIME CHAT APIs (1-1)
   // ─────────────────────────────────────────────────────────────────
 
+  /// Lấy danh sách các phiên chat (Hộp thư)
+  static Future<List<ChatSession>> getChatSessions() async {
+    final headers = await _getHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/chats'),
+      headers: headers,
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể tải danh sách phiên chat.');
+    }
+
+    final List<dynamic> jsonList = jsonDecode(response.body);
+    return jsonList.map((item) => ChatSession.fromJson(item)).toList();
+  }
+
   /// Lấy lịch sử tin nhắn của một phiên chat cụ thể
   static Future<List<dynamic>> getChatMessages(int sessionId) async {
     final headers = await _getHeaders();
@@ -286,5 +303,44 @@ class ApiService {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('Không thể xóa thiết bị');
     }
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // USERS APIs
+  // ─────────────────────────────────────────────────────────────────
+
+  /// Cập nhật FCM Token để nhận thông báo đẩy
+  static Future<void> updateFcmToken(String token) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.patch(
+        Uri.parse('$baseUrl/users/fcm-token'),
+        headers: headers,
+        body: jsonEncode({'token': token}),
+      );
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        debugPrint('❌ Không thể cập nhật FCM Token: ${response.statusCode}');
+      } else {
+        debugPrint('✅ FCM Token đã được cập nhật lên server');
+      }
+    } catch (e) {
+      debugPrint('❌ Lỗi khi gửi FCM Token lên server: $e');
+    }
+  }
+
+  /// Lấy thông tin cá nhân của user đang đăng nhập
+  static Future<Map<String, dynamic>> getProfile() async {
+    final headers = await _getHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/auth/profile'), // Giả định endpoint profile nằm ở /auth/profile
+      headers: headers,
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể lấy thông tin cá nhân');
+    }
+
+    return jsonDecode(response.body);
   }
 }

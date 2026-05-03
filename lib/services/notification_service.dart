@@ -1,6 +1,16 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
+import 'package:flutter/foundation.dart';
+import 'api_service.dart';
+
+// Hàm xử lý thông báo khi app ở Background hoặc bị Terminated (Phải để top-level)
+@pragma('vm:entry-point')
+Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  print("📩 Nhận thông báo Background: ${message.messageId}");
+  // Lưu ý: Không nên dùng _notificationsPlugin ở đây trừ khi bạn khởi tạo lại nó bên trong hàm này
+}
 
 class NotificationService {
   static final FlutterLocalNotificationsPlugin _notificationsPlugin =
@@ -40,6 +50,47 @@ class NotificationService {
           AndroidFlutterLocalNotificationsPlugin
         >()
         ?.requestNotificationsPermission();
+
+    // Khởi tạo Firebase Messaging
+    await _initFCM();
+  }
+
+  static Future<void> _initFCM() async {
+    FirebaseMessaging messaging = FirebaseMessaging.instance;
+
+    // 1. Xin quyền (Chủ yếu cho iOS, Android 13 đã xin ở trên nhưng gọi thêm cho chắc)
+    NotificationSettings settings = await messaging.requestPermission(
+      alert: true,
+      badge: true,
+      sound: true,
+    );
+
+    print('🔔 User granted permission: ${settings.authorizationStatus}');
+
+    // 2. Lấy FCM Token để gửi từ Backend
+    String? token = await messaging.getToken();
+    print('🔑 FCM Token: $token');
+
+    if (token != null) {
+      // Gửi token lên server nếu user đã đăng nhập
+      ApiService.updateFcmToken(token);
+    }
+
+    // 3. Xử lý khi App đang mở (Foreground)
+    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      print('📩 Nhận thông báo Foreground: ${message.notification?.title}');
+      
+      if (message.notification != null) {
+        // Dùng chính Local Notifications để hiện popup khi đang mở app
+        showNewMessageNotification(
+          message.notification!.title ?? "Thông báo mới",
+          message.notification!.body ?? "",
+        );
+      }
+    });
+
+    // 4. Đăng ký background handler
+    FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
   }
 
   // Hiển thị thông báo khi có tin nhắn mới
