@@ -45,3 +45,27 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Firebase Config
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+
+# Android signing keys (CỰC KỲ QUAN TRỌNG)
+*.jks
+*.keystore
+*.p12
+*.pem
+android/key.properties
+
+# CocoaPods
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+
+# Web related
+build/web/
+
+# OS - Windows
+Thumbs.db
+Desktop.ini

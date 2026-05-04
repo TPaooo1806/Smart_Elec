@@ -5,6 +5,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 import 'package:smart_elec/models/device.dart';
 import '../models/repair_case.dart';
+import '../models/chat_session.dart';
 
 class ApiService {
   // Đọc baseUrl từ file .env, fallback về http://127.0.0.1:3000
@@ -17,6 +18,34 @@ class ApiService {
   // PRIVATE HELPER: Lấy access_token từ Secure Storage và trả về
   // Map headers chuẩn cho mọi request cần xác thực (Authorization).
   // ─────────────────────────────────────────────────────────────────
+  static Future<void> bookTechnician(int sessionId) async {
+    final headers = await _getHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/chats/$sessionId/book'),
+      headers: headers,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể tạo đơn đặt thợ. Vui lòng thử lại.');
+    }
+  }
+
+  static Future<void> sendAiFeedback({
+    required int? sessionId,
+    required String message,
+    required String feedback,
+  }) async {
+    final headers = await _getHeaders();
+    await http.post(
+      Uri.parse('$baseUrl/ai/feedback'),
+      headers: headers,
+      body: jsonEncode({
+        'sessionId': sessionId,
+        'message': message,
+        'feedback': feedback,
+      }),
+    );
+  }
+
   static Future<Map<String, String>> _getHeaders() async {
     final token = await _secureStorage.read(key: 'access_token');
     return {
@@ -157,6 +186,22 @@ class ApiService {
   // REALTIME CHAT APIs (1-1)
   // ─────────────────────────────────────────────────────────────────
 
+  /// Lấy danh sách các phiên chat (Hộp thư)
+  static Future<List<ChatSession>> getChatSessions() async {
+    final headers = await _getHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/chats'),
+      headers: headers,
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể tải danh sách phiên chat.');
+    }
+
+    final List<dynamic> jsonList = jsonDecode(response.body);
+    return jsonList.map((item) => ChatSession.fromJson(item)).toList();
+  }
+
   /// Lấy lịch sử tin nhắn của một phiên chat cụ thể
   static Future<List<dynamic>> getChatMessages(int sessionId) async {
     final headers = await _getHeaders();
@@ -182,9 +227,12 @@ class ApiService {
 
   /// Upload ảnh trong phiên chat lên Cloudflare R2 thông qua REST
   static Future<Map<String, dynamic>> uploadChatImage(
-      int sessionId, Uint8List fileBytes, String fileName) async {
+    int sessionId,
+    Uint8List fileBytes,
+    String fileName,
+  ) async {
     final token = await _secureStorage.read(key: 'access_token');
-    
+
     var request = http.MultipartRequest(
       'POST',
       Uri.parse('$baseUrl/chats/$sessionId/image'),
@@ -195,11 +243,7 @@ class ApiService {
     }
 
     request.files.add(
-      http.MultipartFile.fromBytes(
-        'file',
-        fileBytes,
-        filename: fileName,
-      ),
+      http.MultipartFile.fromBytes('file', fileBytes, filename: fileName),
     );
 
     final streamedResponse = await request.send();
@@ -227,7 +271,9 @@ class ApiService {
     );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception('Cập nhật trạng thái báo giá thất bại. Vui lòng thử lại.');
+      throw Exception(
+        'Cập nhật trạng thái báo giá thất bại. Vui lòng thử lại.',
+      );
     }
   }
 
@@ -286,5 +332,75 @@ class ApiService {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('Không thể xóa thiết bị');
     }
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // USERS APIs
+  // ─────────────────────────────────────────────────────────────────
+
+  /// Cập nhật FCM Token để nhận thông báo đẩy
+  static Future<void> updateFcmToken(String token) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.patch(
+        Uri.parse('$baseUrl/users/fcm-token'),
+        headers: headers,
+        body: jsonEncode({'token': token}),
+      );
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        debugPrint('❌ Không thể cập nhật FCM Token: ${response.statusCode}');
+      } else {
+        debugPrint('✅ FCM Token đã được cập nhật lên server');
+      }
+    } catch (e) {
+      debugPrint('❌ Lỗi khi gửi FCM Token lên server: $e');
+    }
+  }
+
+  /// Lấy thông tin cá nhân của user đang đăng nhập
+  static Future<Map<String, dynamic>> getProfile() async {
+    final headers = await _getHeaders();
+    final response = await http.get(
+      Uri.parse(
+        '$baseUrl/auth/profile',
+      ), // Giả định endpoint profile nằm ở /auth/profile
+      headers: headers,
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể lấy thông tin cá nhân');
+    }
+
+    return jsonDecode(response.body);
+  }
+
+  /// Gửi tin nhắn cho AI Gemini (thông qua Backend)
+  static Future<Map<String, dynamic>> sendChatMessage(
+    String message, {
+    String? imageBase64,
+    List<Map<String, String>>? history,
+  }) async {
+    final headers = await _getHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/ai/chat'),
+      headers: headers,
+      body: jsonEncode({
+        'message': message,
+        'image': imageBase64,
+        'history': history,
+      }),
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      String serverMessage = 'Lỗi kết nối đến máy chủ AI.';
+      try {
+        final body = jsonDecode(response.body);
+        serverMessage = body['message'] ?? serverMessage;
+      } catch (_) {}
+      throw Exception(serverMessage);
+    }
+
+    return jsonDecode(response.body) as Map<String, dynamic>;
   }
 }

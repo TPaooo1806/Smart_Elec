@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import '../services/api_service.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -38,6 +39,17 @@ class _LoginScreenState extends State<LoginScreen> {
           key: 'access_token',
           value: result['access_token'],
         );
+
+        // CẬP NHẬT FCM TOKEN NGAY SAU KHI ĐĂNG NHẬP THÀNH CÔNG
+        try {
+          final fcmToken = await FirebaseMessaging.instance.getToken();
+          if (fcmToken != null) {
+            await ApiService.updateFcmToken(fcmToken);
+          }
+        } catch (e) {
+          debugPrint("Lỗi cập nhật FCM sau login: $e");
+        }
+
         String role = result['role'] ?? 'USER';
         if (!mounted) return;
         _showSnackBar("⚡ Hệ thống đã sẵn sàng!", Colors.green);
