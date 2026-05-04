@@ -18,6 +18,34 @@ class ApiService {
   // PRIVATE HELPER: Lấy access_token từ Secure Storage và trả về
   // Map headers chuẩn cho mọi request cần xác thực (Authorization).
   // ─────────────────────────────────────────────────────────────────
+  static Future<void> bookTechnician(int sessionId) async {
+    final headers = await _getHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/chats/$sessionId/book'),
+      headers: headers,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể tạo đơn đặt thợ. Vui lòng thử lại.');
+    }
+  }
+
+  static Future<void> sendAiFeedback({
+    required int? sessionId,
+    required String message,
+    required String feedback,
+  }) async {
+    final headers = await _getHeaders();
+    await http.post(
+      Uri.parse('$baseUrl/ai/feedback'),
+      headers: headers,
+      body: jsonEncode({
+        'sessionId': sessionId,
+        'message': message,
+        'feedback': feedback,
+      }),
+    );
+  }
+
   static Future<Map<String, String>> _getHeaders() async {
     final token = await _secureStorage.read(key: 'access_token');
     return {
@@ -199,9 +227,12 @@ class ApiService {
 
   /// Upload ảnh trong phiên chat lên Cloudflare R2 thông qua REST
   static Future<Map<String, dynamic>> uploadChatImage(
-      int sessionId, Uint8List fileBytes, String fileName) async {
+    int sessionId,
+    Uint8List fileBytes,
+    String fileName,
+  ) async {
     final token = await _secureStorage.read(key: 'access_token');
-    
+
     var request = http.MultipartRequest(
       'POST',
       Uri.parse('$baseUrl/chats/$sessionId/image'),
@@ -212,11 +243,7 @@ class ApiService {
     }
 
     request.files.add(
-      http.MultipartFile.fromBytes(
-        'file',
-        fileBytes,
-        filename: fileName,
-      ),
+      http.MultipartFile.fromBytes('file', fileBytes, filename: fileName),
     );
 
     final streamedResponse = await request.send();
@@ -244,7 +271,9 @@ class ApiService {
     );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception('Cập nhật trạng thái báo giá thất bại. Vui lòng thử lại.');
+      throw Exception(
+        'Cập nhật trạng thái báo giá thất bại. Vui lòng thử lại.',
+      );
     }
   }
 
@@ -333,7 +362,9 @@ class ApiService {
   static Future<Map<String, dynamic>> getProfile() async {
     final headers = await _getHeaders();
     final response = await http.get(
-      Uri.parse('$baseUrl/auth/profile'), // Giả định endpoint profile nằm ở /auth/profile
+      Uri.parse(
+        '$baseUrl/auth/profile',
+      ), // Giả định endpoint profile nằm ở /auth/profile
       headers: headers,
     );
 
@@ -342,5 +373,34 @@ class ApiService {
     }
 
     return jsonDecode(response.body);
+  }
+
+  /// Gửi tin nhắn cho AI Gemini (thông qua Backend)
+  static Future<Map<String, dynamic>> sendChatMessage(
+    String message, {
+    String? imageBase64,
+    List<Map<String, String>>? history,
+  }) async {
+    final headers = await _getHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/ai/chat'),
+      headers: headers,
+      body: jsonEncode({
+        'message': message,
+        'image': imageBase64,
+        'history': history,
+      }),
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      String serverMessage = 'Lỗi kết nối đến máy chủ AI.';
+      try {
+        final body = jsonDecode(response.body);
+        serverMessage = body['message'] ?? serverMessage;
+      } catch (_) {}
+      throw Exception(serverMessage);
+    }
+
+    return jsonDecode(response.body) as Map<String, dynamic>;
   }
 }
