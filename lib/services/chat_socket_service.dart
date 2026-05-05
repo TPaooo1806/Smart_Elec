@@ -23,12 +23,15 @@ class ChatSocketService {
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _inboxController =
       StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _jobCompletedController =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   Stream<Map<String, dynamic>> get onNewMessage => _messageController.stream;
   Stream<String> get connectionStatus => _connectionStatusController.stream;
   Stream<Map<String, dynamic>> get onQuoteUpdated =>
       _quoteUpdatedController.stream;
   Stream<Map<String, dynamic>> get onInboxUpdate => _inboxController.stream;
+  Stream<Map<String, dynamic>> get onJobCompleted => _jobCompletedController.stream;
 
   /// Kết nối tới Server Socket
   Future<void> connect(int? sessionId) async {
@@ -42,7 +45,7 @@ class ChatSocketService {
       return;
     }
 
-    final token = await _secureStorage.read(key: 'access_token');
+    final token = await _secureStorage.read(key: 'jwt_token');
     if (token == null) {
       debugPrint("❌ ChatSocketService: Không có token để kết nối Socket");
       _connectionStatusController.add('Lỗi xác thực');
@@ -100,6 +103,16 @@ class ChatSocketService {
       debugPrint('💰 ChatSocketService: Báo giá được cập nhật: $data');
       _quoteUpdatedController.add(data);
     });
+
+    // Lắng nghe sự kiện đơn hàng hoàn thành
+    _socket?.on('job_completed', (data) {
+      debugPrint('🎉 ChatSocketService: Đơn hàng hoàn thành: $data');
+      if (data is Map<String, dynamic>) {
+        _jobCompletedController.add(data);
+      } else {
+        _jobCompletedController.add({'status': 'COMPLETED'});
+      }
+    });
   }
 
   /// Tham gia phòng chat
@@ -154,5 +167,6 @@ class ChatSocketService {
     _connectionStatusController.close();
     _quoteUpdatedController.close();
     _inboxController.close();
+    _jobCompletedController.close();
   }
 }

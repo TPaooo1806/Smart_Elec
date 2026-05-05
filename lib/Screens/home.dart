@@ -38,7 +38,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _loadUserInfo() async {
     try {
-      final token = await _secureStorage.read(key: 'access_token');
+      final token = await _secureStorage.read(key: 'jwt_token');
       if (token != null && !JwtDecoder.isExpired(token)) {
         final decodedToken = JwtDecoder.decode(token);
         if (mounted) {

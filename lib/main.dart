@@ -2,45 +2,50 @@ import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:provider/provider.dart';
 import 'package:firebase_core/firebase_core.dart';
+
+// Providers
 import 'providers/device_provider.dart';
+import 'providers/job_provider.dart';
+import 'providers/chat_provider.dart';
+
+// Screens
 import 'Screens/splash.dart';
-import 'screens/login_screen.dart';
-import 'screens/register_screen.dart';
-import 'screens/main_screen.dart';
+import 'Screens/login_screen.dart';
+import 'Screens/register_screen.dart';
+import 'Screens/main_screen.dart';
+import 'Screens_Technic/job_board_screen.dart';
+import 'Screens_Technic/technician_main_screen.dart';
+import 'Screens_Technic/chat_screen.dart';
+
+// Services
 import 'services/notification_service.dart';
 
 Future<void> main() async {
-  // 1. Khởi tạo Flutter Engine trước khi chạy các lệnh async
   WidgetsFlutterBinding.ensureInitialized();
-
-  // Khởi tạo Firebase cho Push Notification
   try {
     await Firebase.initializeApp();
-    print("✅ Firebase initialized thành công");
   } catch (e) {
-    print("❌ Lỗi khởi tạo Firebase: $e");
+    debugPrint("❌ Firebase error: $e");
   }
 
-  // 2. Load file .env một cách an toàn
   try {
     await dotenv.load(fileName: ".env");
-    print("✅ Load .env thành công");
   } catch (e) {
-    print("❌ Lỗi load .env (App vẫn sẽ chạy tiếp): $e");
+    debugPrint("❌ .env error: $e");
   }
 
-  // Khởi tạo Local Notification Service
   try {
     await NotificationService.initialize();
   } catch (e) {
-    print("Lỗi khởi tạo NotificationService: $e");
+    debugPrint("❌ Notification error: $e");
   }
 
-  // 3. Chạy App
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider(create: (_) => DeviceProvider()),
+        ChangeNotifierProvider(create: (_) => JobProvider()),
+        ChangeNotifierProvider(create: (_) => ChatProvider()),
       ],
       child: const MyApp(),
     ),
@@ -55,14 +60,41 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       title: 'SmartElec',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(primarySwatch: Colors.blue),
-      // ĐẶT LẠI TRANG GỐC LÀ SPLASH SCREEN
+      theme: ThemeData(
+        primarySwatch: Colors.blue,
+        fontFamily: 'Inter', // Hoặc font bác đang dùng
+      ),
       initialRoute: '/',
-      routes: {
-        '/': (context) => const SplashScreen(),
-        '/login': (context) => LoginScreen(),
-        '/register': (context) => RegisterScreen(),
-        '/main': (context) => const MainScreen(),
+      onGenerateRoute: (settings) {
+        // Route cho màn hình Chat chi tiết (Dùng chung hoặc riêng tùy bác)
+        if (settings.name == '/chat_detail') {
+          final args = settings.arguments as Map<String, dynamic>;
+          return MaterialPageRoute(
+            builder: (context) => TechChatScreen(
+              sessionId: args['sessionId'],
+              receiver: args['receiver'],
+            ),
+          );
+        }
+
+        switch (settings.name) {
+          case '/':
+            return MaterialPageRoute(builder: (_) => const SplashScreen());
+          case '/login':
+            return MaterialPageRoute(builder: (_) => const LoginScreen());
+          case '/register':
+            return MaterialPageRoute(builder: (_) => const RegisterScreen());
+          case '/main':
+            return MaterialPageRoute(builder: (_) => const MainScreen());
+          case '/tech_main':
+            return MaterialPageRoute(
+              builder: (_) => const TechnicianMainScreen(),
+            );
+          case '/job_board':
+            return MaterialPageRoute(builder: (_) => const JobBoardScreen());
+          default:
+            return MaterialPageRoute(builder: (_) => const SplashScreen());
+        }
       },
     );
   }

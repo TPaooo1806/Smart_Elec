@@ -47,7 +47,7 @@ class ApiService {
   }
 
   static Future<Map<String, String>> _getHeaders() async {
-    final token = await _secureStorage.read(key: 'access_token');
+    final token = await _secureStorage.read(key: 'jwt_token');
     return {
       'Content-Type': 'application/json',
       if (token != null) 'Authorization': 'Bearer $token',
@@ -231,7 +231,7 @@ class ApiService {
     Uint8List fileBytes,
     String fileName,
   ) async {
-    final token = await _secureStorage.read(key: 'access_token');
+    final token = await _secureStorage.read(key: 'jwt_token');
 
     var request = http.MultipartRequest(
       'POST',
@@ -339,13 +339,22 @@ class ApiService {
   // ─────────────────────────────────────────────────────────────────
 
   /// Cập nhật FCM Token để nhận thông báo đẩy
-  static Future<void> updateFcmToken(String token) async {
+  static Future<void> updateFcmToken(String fcmToken, {String? jwtToken}) async {
     try {
-      final headers = await _getHeaders();
+      Map<String, String> headers;
+      if (jwtToken != null) {
+        headers = {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $jwtToken',
+        };
+      } else {
+        headers = await _getHeaders();
+      }
+
       final response = await http.patch(
         Uri.parse('$baseUrl/users/fcm-token'),
         headers: headers,
-        body: jsonEncode({'token': token}),
+        body: jsonEncode({'token': fcmToken}),
       );
 
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -402,5 +411,79 @@ class ApiService {
     }
 
     return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
+  /// Lấy danh sách các phiên chat (Hộp thư) - Dùng cho cả User và Tech
+  Future<List<dynamic>> getUserSessions() async {
+    final headers = await _getHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/chats'),
+      headers: headers,
+    );
+
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body) as List<dynamic>;
+    } else {
+      throw Exception('Không thể tải danh sách hộp thư');
+    }
+  }
+
+  /// Đánh dấu tin nhắn đã đọc
+  Future<void> markAsRead(int messageId) async {
+    final headers = await _getHeaders();
+    await http.patch(
+      Uri.parse('$baseUrl/chats/messages/$messageId/read'),
+      headers: headers,
+    );
+  }
+
+  /// Đánh dấu tất cả tin nhắn trong phiên chat là đã đọc
+  Future<void> markAllAsRead(int sessionId) async {
+    final headers = await _getHeaders();
+    await http.patch(
+      Uri.parse('$baseUrl/chats/$sessionId/read-all'),
+      headers: headers,
+    );
+  }
+
+  /// Gửi đánh giá sau khi hoàn thành đơn
+  static Future<void> submitReview({
+    required int sessionId,
+    required int rating,
+    String? comment,
+    List<String>? tags,
+  }) async {
+    final headers = await _getHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/chats/user/jobs/$sessionId/review'),
+      headers: headers,
+      body: jsonEncode({
+        'rating': rating,
+        if (comment != null && comment.isNotEmpty) 'comment': comment,
+        if (tags != null && tags.isNotEmpty) 'tags': tags,
+      }),
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final body = jsonDecode(response.body);
+      throw Exception(body['message'] ?? 'Không thể gửi đánh giá. Vui lòng thử lại.');
+    }
+  }
+
+  /// [RLHF] Gửi phản hồi Like/Dislike cho câu trả lời AI — chạy ngầm, không throw lỗi
+  static Future<void> submitAiFeedback({
+    required int logId,
+    required String feedback, // "LIKE" hoặc "DISLIKE"
+  }) async {
+    try {
+      final headers = await _getHeaders();
+      await http.patch(
+        Uri.parse('$baseUrl/ai/messages/$logId/feedback'),
+        headers: headers,
+        body: jsonEncode({'feedback': feedback}),
+      );
+    } catch (_) {
+      // Silent fail — không làm phiền người dùng
+    }
   }
 }

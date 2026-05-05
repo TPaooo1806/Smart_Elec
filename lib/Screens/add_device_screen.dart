@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/device_provider.dart';
-
 import '../models/device.dart';
+
+// ─── Design Tokens ────────────────────────────────────────────────
+const _kBg = Color(0xFFF5F6FA);
+const _kPrimary = Color(0xFF1A237E); // Indigo[900]
+const _kSurface = Colors.white;
+const _kInputFill = Color(0xFFF5F7FA);
 
 class AddDeviceScreen extends StatefulWidget {
   final Device? device;
@@ -14,14 +19,14 @@ class AddDeviceScreen extends StatefulWidget {
 
 class _AddDeviceScreenState extends State<AddDeviceScreen> {
   final _formKey = GlobalKey<FormState>();
-  
+
   String _category = 'Tủ lạnh';
   final _brandNameController = TextEditingController();
   final _modelCodeController = TextEditingController();
   final _locationController = TextEditingController();
   final _warrantyController = TextEditingController();
   final _maintenanceController = TextEditingController();
-  
+
   bool _isSaving = false;
 
   final List<String> _categories = ['Tủ lạnh', 'Máy lạnh', 'Máy giặt', 'Tivi', 'Khác'];
@@ -39,6 +44,10 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
       _brandNameController.text = d.brandName;
       _modelCodeController.text = d.modelCode ?? '';
       _locationController.text = d.location ?? '';
+      // TODO: Nếu backend/model Device có lưu warrantyMonths và maintenanceCycleMonths thì điền vào đây
+      if (d.maintenanceCycleMonths != null) {
+        _maintenanceController.text = d.maintenanceCycleMonths.toString();
+      }
     }
   }
 
@@ -54,50 +63,44 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
         'modelCode': _modelCodeController.text.trim(),
         'location': _locationController.text.trim(),
       };
-      if (_warrantyController.text.isNotEmpty) data['warrantyMonths'] = int.parse(_warrantyController.text);
-      if (_maintenanceController.text.isNotEmpty) data['maintenanceCycleMonths'] = int.parse(_maintenanceController.text);
-
-      if (widget.device == null) {
-        await Provider.of<DeviceProvider>(context, listen: false).addNewDevice(data);
-      } else {
-        await Provider.of<DeviceProvider>(context, listen: false).updateDevice(widget.device!.id, data);
-      }
       
+      if (_warrantyController.text.trim().isNotEmpty) {
+        data['warrantyMonths'] = int.parse(_warrantyController.text.trim());
+      }
+      if (_maintenanceController.text.trim().isNotEmpty) {
+        data['maintenanceCycleMonths'] = int.parse(_maintenanceController.text.trim());
+      }
+
+      final provider = Provider.of<DeviceProvider>(context, listen: false);
+      if (widget.device == null) {
+        await provider.addNewDevice(data);
+      } else {
+        await provider.updateDevice(widget.device!.id, data);
+      }
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            widget.device == null ? 'Đã lưu thiết bị thành công!' : 'Đã cập nhật thiết bị!',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ), 
-          backgroundColor: Colors.green.shade600,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
+            widget.device == null ? 'Đã thêm thiết bị mới!' : 'Đã cập nhật thiết bị!',
+            style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.white),
           ),
-          margin: const EdgeInsets.only(bottom: 30, left: 40, right: 40),
+          backgroundColor: Colors.green[700],
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         ),
       );
       Navigator.pop(context);
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Lỗi: $e',
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ), 
-          backgroundColor: Colors.red.shade600,
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 2),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Lỗi: $e', style: const TextStyle(color: Colors.white)),
+            backgroundColor: Colors.red[600],
+            behavior: SnackBarBehavior.floating,
           ),
-          margin: const EdgeInsets.only(bottom: 30, left: 40, right: 40),
-        ),
-      );
+        );
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -113,130 +116,195 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
     super.dispose();
   }
 
+  // ─── Builder Helpers ──────────────────────────────────────────────
+
+  InputDecoration _inputDeco(String hint, IconData icon, {String? suffix}) {
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: TextStyle(color: Colors.grey[400], fontSize: 15),
+      prefixIcon: Icon(icon, color: Colors.grey[500], size: 22),
+      suffixText: suffix,
+      suffixStyle: TextStyle(color: Colors.grey[500], fontSize: 14),
+      filled: true,
+      fillColor: _kInputFill,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide.none,
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: Colors.blue[300]!, width: 1.5),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: Colors.red[300]!, width: 1.5),
+      ),
+    );
+  }
+
+  Widget _buildLabel(String text, {bool required = false}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8, left: 4),
+      child: RichText(
+        text: TextSpan(
+          text: text,
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            fontSize: 14.5,
+            color: Color(0xFF263238),
+          ),
+          children: [
+            if (required)
+              const TextSpan(text: ' *', style: TextStyle(color: Colors.red)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ─── Main Build ───────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: _kSurface,
       appBar: AppBar(
-        title: Text(widget.device == null ? 'Thêm Thiết Bị' : 'Cập Nhật Thiết Bị', style: const TextStyle(color: Colors.white)),
-        backgroundColor: const Color(0xff0B1B4D),
-        iconTheme: const IconThemeData(color: Colors.white),
+        backgroundColor: _kSurface,
+        elevation: 0,
+        surfaceTintColor: Colors.transparent,
+        centerTitle: true,
+        iconTheme: const IconThemeData(color: Colors.black87),
+        title: Text(
+          widget.device == null ? 'Thêm thiết bị mới' : 'Cập nhật thiết bị',
+          style: const TextStyle(
+            fontWeight: FontWeight.bold,
+            color: Colors.black87,
+            fontSize: 18,
+          ),
+        ),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: Colors.grey[200]),
+        ),
       ),
-      body: _isSaving 
-        ? const Center(child: CircularProgressIndicator()) 
-        : SingleChildScrollView(
-            padding: const EdgeInsets.all(16.0),
-            child: Form(
-              key: _formKey,
-              child: Column(
+      body: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _buildLabel('Loại thiết bị', required: true),
+              DropdownButtonFormField<String>(
+                value: _category,
+                icon: const Icon(Icons.keyboard_arrow_down_rounded),
+                items: _categories
+                    .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                    .toList(),
+                onChanged: (val) => setState(() => _category = val!),
+                decoration: _inputDeco('Chọn loại thiết bị', Icons.devices_rounded),
+              ),
+              const SizedBox(height: 20),
+
+              _buildLabel('Tên hãng / Thương hiệu', required: true),
+              TextFormField(
+                controller: _brandNameController,
+                validator: (val) =>
+                    val == null || val.trim().isEmpty ? 'Vui lòng nhập tên hãng' : null,
+                decoration: _inputDeco('VD: Panasonic Inverter', Icons.business_rounded),
+              ),
+              const SizedBox(height: 20),
+
+              _buildLabel('Mã máy (Model Code)'),
+              TextFormField(
+                controller: _modelCodeController,
+                decoration: _inputDeco('VD: CU/CS-PU9XKH-8M', Icons.qr_code_rounded),
+              ),
+              const SizedBox(height: 20),
+
+              _buildLabel('Vị trí lắp đặt'),
+              TextFormField(
+                controller: _locationController,
+                decoration: _inputDeco('VD: Phòng khách, Phòng ngủ 1', Icons.location_on_outlined),
+              ),
+              const SizedBox(height: 24),
+
+              Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Loại thiết bị (*)', style: TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    value: _category,
-                    items: _categories.map((c) => DropdownMenuItem(value: c, child: Text(c))).toList(),
-                    onChanged: (val) => setState(() => _category = val!),
-                    decoration: InputDecoration(
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  
-                  const Text('Tên hãng/Thương hiệu (*)', style: TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    controller: _brandNameController,
-                    validator: (value) => value == null || value.trim().isEmpty ? 'Bắt buộc nhập' : null,
-                    decoration: InputDecoration(
-                      hintText: 'VD: Panasonic Inverter',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  const Text('Mã máy (Model Code)', style: TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    controller: _modelCodeController,
-                    decoration: InputDecoration(
-                      hintText: 'VD: CU/CS-PU9XKH-8M',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  const Text('Vị trí lắp đặt', style: TextStyle(fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  TextFormField(
-                    controller: _locationController,
-                    decoration: InputDecoration(
-                      hintText: 'VD: Phòng khách',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Bảo hành (tháng)', style: TextStyle(fontWeight: FontWeight.bold)),
-                            const SizedBox(height: 8),
-                            TextFormField(
-                              controller: _warrantyController,
-                              keyboardType: TextInputType.number,
-                              decoration: InputDecoration(
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                              ),
-                            ),
-                          ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildLabel('Bảo hành'),
+                        TextFormField(
+                          controller: _warrantyController,
+                          keyboardType: TextInputType.number,
+                          decoration: _inputDeco('VD: 24', Icons.security_rounded, suffix: 'tháng'),
                         ),
-                      ),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Chu kỳ bảo trì (tháng)', style: TextStyle(fontWeight: FontWeight.bold)),
-                            const SizedBox(height: 8),
-                            TextFormField(
-                              controller: _maintenanceController,
-                              keyboardType: TextInputType.number,
-                              decoration: InputDecoration(
-                                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 32),
-                  
-                  SizedBox(
-                    width: double.infinity,
-                    height: 50,
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xff0B1B4D),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                      ),
-                      onPressed: _submitForm,
-                      child: const Text('Lưu thiết bị', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
+                      ],
                     ),
-                  )
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _buildLabel('Chu kỳ bảo trì'),
+                        TextFormField(
+                          controller: _maintenanceController,
+                          keyboardType: TextInputType.number,
+                          decoration: _inputDeco('VD: 6', Icons.build_circle_outlined, suffix: 'tháng'),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: SizedBox(
+            width: double.infinity,
+            height: 54,
+            child: ElevatedButton(
+              onPressed: _isSaving ? null : _submitForm,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: _kPrimary,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: Colors.grey[300],
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: _isSaving
+                  ? const SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
+                    )
+                  : const Text(
+                      'LƯU THIẾT BỊ',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
             ),
           ),
+        ),
+      ),
     );
   }
 }

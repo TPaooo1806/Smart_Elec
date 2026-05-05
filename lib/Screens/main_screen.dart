@@ -44,6 +44,8 @@ class _MainScreenState extends State<MainScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // extendBody giúp Body tràn xuống dưới Navbar, giữ FAB cố định không bị SnackBar đẩy lên
+      extendBody: true, 
       // IndexedStack giúp chuyển tab không bị load lại trang từ đầu
       body: IndexedStack(index: _currentIndex, children: _screens),
 
@@ -52,7 +54,7 @@ class _MainScreenState extends State<MainScreen> {
         onPressed: _openAIChat,
         backgroundColor: const Color(0xffFF9800),
         elevation: 6,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
+        shape: const CircleBorder(), // Dùng CircleBorder cho đẹp và đồng bộ
         child: const Icon(Icons.auto_awesome, color: Colors.white, size: 28),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,

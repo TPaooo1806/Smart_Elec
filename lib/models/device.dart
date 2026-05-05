@@ -5,6 +5,7 @@ class Device {
   final String? modelCode;
   final String? location;
   final DateTime? nextMaintenanceDate;
+  final int? maintenanceCycleMonths;
 
   Device({
     required this.id,
@@ -13,6 +14,7 @@ class Device {
     this.modelCode,
     this.location,
     this.nextMaintenanceDate,
+    this.maintenanceCycleMonths,
   });
 
   factory Device.fromJson(Map<String, dynamic> json) {
@@ -25,6 +27,7 @@ class Device {
       nextMaintenanceDate: json['nextMaintenanceDate'] != null
           ? DateTime.parse(json['nextMaintenanceDate'])
           : null,
+      maintenanceCycleMonths: json['maintenanceCycleMonths'],
     );
   }
 }

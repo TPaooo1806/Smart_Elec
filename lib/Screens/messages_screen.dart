@@ -168,7 +168,7 @@ class _MessagesScreenState extends State<MessagesScreen> {
       ),
       itemBuilder: (context, index) {
         final session = _sessions[index];
-        final otherUser = (session.customer?.id == _myId)
+        final otherUser = (session.customer?.id.toString() == _myId.toString())
             ? session.technician
             : session.customer;
 
