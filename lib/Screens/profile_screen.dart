@@ -40,7 +40,7 @@ class ProfileScreen extends StatelessWidget {
     if (confirmed != true) return;
 
     // Xóa token khỏi secure storage
-    await _secureStorage.delete(key: 'access_token');
+    await _secureStorage.delete(key: 'jwt_token');
 
     if (!context.mounted) return;
 

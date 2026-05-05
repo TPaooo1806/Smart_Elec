@@ -14,7 +14,8 @@ class ChatMessage {
   final Uint8List? imageBytes;
   final Map<String, dynamic>? state;
   final int? sessionId;
-  String? feedback; // 'like', 'dislike' hoặc null
+  final int? logId;    // ID của AiReasoningLog — dùng cho RLHF
+  String? feedback;   // 'LIKE', 'DISLIKE' hoặc null
 
   ChatMessage({
     required this.text, 
@@ -22,6 +23,7 @@ class ChatMessage {
     this.imageBytes,
     this.state,
     this.sessionId,
+    this.logId,
     this.feedback,
   }) : timestamp = DateTime.now();
 }
@@ -137,6 +139,7 @@ class _ChatScreenState extends State<ChatScreen> {
             isUser: false,
             state: response['state'],
             sessionId: response['sessionId'],
+            logId: response['logId'] is int ? response['logId'] : null,
           ));
           _isLoading = false;
         });
@@ -227,6 +230,7 @@ class _ChatScreenState extends State<ChatScreen> {
             isUser: false,
             state: response['state'],
             sessionId: response['sessionId'],
+            logId: response['logId'] is int ? response['logId'] : null,
           ));
           _isLoading = false;
         });
@@ -259,30 +263,22 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
-  // --- HÀM XỬ LÝ LIKE/DISLIKE ---
+  // ─── HHÀM XỬ LÝ LIKE/DISLIKE (RLHF) ───
   Future<void> _handleFeedback(ChatMessage msg, String type) async {
-    if (msg.feedback == type) return; // Nếu đã chọn rồi thì thôi
+    if (msg.feedback == type) {
+      // Bấm lần 2 vào cùng loại = bỏ chọn
+      setState(() => msg.feedback = null);
+      return;
+    }
+    setState(() => msg.feedback = type); // Cập nhật UI ngay lập tức
 
-    setState(() {
-      msg.feedback = type;
-    });
+    if (msg.logId == null) return; // Chưa có logId thì không gọi API
 
-    try {
-      await ApiService.sendAiFeedback(
-        sessionId: msg.sessionId,
-        message: msg.text,
-        feedback: type,
-      );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(type == 'like' ? "👍 Cảm ơn bạn đã đánh giá tốt!" : "👎 SmartElec sẽ cố gắng cải thiện hơn!"),
-            duration: const Duration(seconds: 1),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    } catch (e) {}
+    // Gọi API ngầm — không loading, không block UI
+    ApiService.submitAiFeedback(
+      logId: msg.logId!,
+      feedback: type, // "LIKE" hoặc "DISLIKE"
+    );
   }
 
   List<Map<String, String>> _getHistoryForAi() {

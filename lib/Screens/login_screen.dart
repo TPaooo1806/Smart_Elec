@@ -11,63 +11,81 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  // GIỮ NGUYÊN LOGIC
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
   final _passController = TextEditingController();
   final _secureStorage = const FlutterSecureStorage();
+  
   bool _isLoading = false;
+  // Biến theo dõi xem user đang chọn đăng nhập bằng luồng nào
+  bool _isTechnicianLogin = false; 
+  
   final _phoneRegExp = RegExp(r"^0[0-9]{9}$");
 
   void _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
 
-    // 1. Bật vòng xoay
     setState(() => _isLoading = true);
 
-    // 2. Bắt đầu gọi API trong khối try-catch
     try {
       final result = await ApiService.login(
         _phoneController.text.trim(),
         _passController.text,
       );
 
-      // Nếu không có lỗi, code sẽ chạy xuống đây
+      debugPrint("🔍 DEBUG LOGIN RESULT: $result");
+
       if (result['access_token'] != null) {
+        String role = (result['role'] ?? 'USER').toString();
+        debugPrint("🔍 Role nhận được: $role | Đang chọn Thợ: $_isTechnicianLogin");
+
+        // 🛑 BỨC TƯỜNG LỬA CHẶN ROLE SAI TRƯỚC KHI LƯU TOKEN
+        if (_isTechnicianLogin && role == 'USER') {
+          throw Exception("Tài khoản này không có quyền Kĩ thuật viên!");
+        }
+        if (!_isTechnicianLogin && role == 'TECHNICIAN') {
+          throw Exception("Kĩ thuật viên vui lòng chọn đúng mục để đăng nhập!");
+        }
+
+        // Vượt qua kiểm tra -> Tiến hành lưu Token
         await _secureStorage.write(
-          key: 'access_token',
+          key: 'jwt_token', // Đổi tên key cho thống nhất với TechnicianService
           value: result['access_token'],
         );
 
-        // CẬP NHẬT FCM TOKEN NGAY SAU KHI ĐĂNG NHẬP THÀNH CÔNG
+        // Cập nhật FCM
         try {
           final fcmToken = await FirebaseMessaging.instance.getToken();
           if (fcmToken != null) {
-            await ApiService.updateFcmToken(fcmToken);
+            await ApiService.updateFcmToken(
+              fcmToken,
+              jwtToken: result['access_token'], // Truyền trực tiếp Token vào đây
+            );
           }
         } catch (e) {
           debugPrint("Lỗi cập nhật FCM sau login: $e");
         }
 
-        String role = result['role'] ?? 'USER';
         if (!mounted) return;
-        _showSnackBar("⚡ Hệ thống đã sẵn sàng!", Colors.green);
+        _showSnackBar("⚡ Đăng nhập thành công!", Colors.green);
+
+        // Điều hướng dựa trên Role
         if (role == 'ADMIN') {
           Navigator.pushReplacementNamed(context, '/admin_dashboard');
+        } else if (role == 'TECHNICIAN') {
+          Navigator.pushReplacementNamed(context, '/tech_main'); 
         } else {
           Navigator.pushReplacementNamed(context, '/main');
         }
       }
     } catch (e) {
-      // 3. NẾU CÓ LỖI (SĐT sai, chưa đăng ký...): Nhảy vào đây hứng lỗi và báo đỏ
       if (!mounted) return;
       _showSnackBar(
         e.toString().replaceAll('Exception: ', ''),
         Colors.redAccent,
       );
     } finally {
-      // 4. BẮT BUỘC CHẠY: Dù thành công hay thất bại cũng phải tắt vòng xoay
       if (mounted) {
         setState(() => _isLoading = false);
       }
@@ -94,7 +112,7 @@ class _LoginScreenState extends State<LoginScreen> {
           image: DecorationImage(
             image: NetworkImage(
               "https://www.transparenttextures.com/patterns/dark-matter.png",
-            ), // Hiệu ứng texture ẩn
+            ),
             opacity: 0.1,
           ),
         ),
@@ -110,7 +128,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: Column(
                       children: [
                         const Spacer(),
-                        // Logo Container với hiệu ứng phát sáng nhẹ
                         Container(
                           padding: const EdgeInsets.all(16),
                           decoration: BoxDecoration(
@@ -146,9 +163,65 @@ class _LoginScreenState extends State<LoginScreen> {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
+                        const SizedBox(height: 50),
 
-                        const SizedBox(height: 60),
+                        // 🎯 KHUNG ĐỔI ROLE (TOGGLE BUTTON)
+                        Container(
+                          height: 50,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.05),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () => setState(() => _isTechnicianLogin = false),
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: !_isTechnicianLogin 
+                                          ? const Color(0xFF3B82F6) 
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      "Khách hàng",
+                                      style: TextStyle(
+                                        color: !_isTechnicianLogin ? Colors.white : Colors.white54,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: GestureDetector(
+                                  onTap: () => setState(() => _isTechnicianLogin = true),
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      color: _isTechnicianLogin 
+                                          ? const Color(0xFF00F2FF) 
+                                          : Colors.transparent,
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Text(
+                                      "Kĩ thuật viên",
+                                      style: TextStyle(
+                                        color: _isTechnicianLogin ? Colors.black87 : Colors.white54,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 24),
 
+                        // 📞 INPUT SĐT
                         _buildLoginInput(
                           _phoneController,
                           "Số điện thoại",
@@ -157,9 +230,9 @@ class _LoginScreenState extends State<LoginScreen> {
                               ? "SĐT không hợp lệ"
                               : null,
                         ),
-
                         const SizedBox(height: 16),
 
+                        // 🔑 INPUT PASSWORD
                         _buildLoginInput(
                           _passController,
                           "Mật khẩu",
@@ -169,15 +242,14 @@ class _LoginScreenState extends State<LoginScreen> {
                               : null,
                           isPass: true,
                         ),
-
                         const SizedBox(height: 40),
 
+                        // 🚀 BUTTON ĐĂNG NHẬP
                         _buildMainButton("ĐĂNG NHẬP HỆ THỐNG"),
 
                         const Spacer(),
                         TextButton(
-                          onPressed: () =>
-                              Navigator.pushNamed(context, '/register'),
+                          onPressed: () => Navigator.pushNamed(context, '/register'),
                           child: RichText(
                             text: const TextSpan(
                               text: "Người dùng mới? ",

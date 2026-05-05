@@ -13,6 +13,7 @@ import '../models/chat_message.dart';
 import '../services/chat_socket_service.dart';
 import '../services/api_service.dart';
 import '../services/notification_service.dart';
+import '../Widgets/review_bottom_sheet.dart';
 
 class MessengerChatScreen extends StatefulWidget {
   final int sessionId;
@@ -39,11 +40,14 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
   StreamSubscription? _messageSubscription;
   StreamSubscription? _connectionSubscription;
   StreamSubscription? _quoteSubscription;
+  StreamSubscription? _jobStatusSubscription;
 
   int? currentUserId;
   bool _isTyping = false;
   bool _isLoadingHistory = true;
   bool _isUploadingMedia = false;
+  bool _isJobCompleted = false;  // Đơn đã hoàn thành
+  bool _hasReviewed = false;     // Đã review chưa
   String _connectionStatus = 'Đang kết nối...';
 
   // Danh sách tin nhắn thật
@@ -58,7 +62,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
   Future<void> _initChat() async {
     // 1. Lấy userId từ JWT token
     try {
-      final token = await _secureStorage.read(key: 'access_token');
+      final token = await _secureStorage.read(key: 'jwt_token');
       if (token != null && !JwtDecoder.isExpired(token)) {
         final decodedToken = JwtDecoder.decode(token);
         setState(() {
@@ -77,6 +81,8 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
 
     // 2. Tải lịch sử tin nhắn
     await _loadChatHistory();
+    // Đánh dấu đã đọc tất cả
+    ApiService().markAllAsRead(widget.sessionId);
 
     // 3. Khởi tạo và kết nối Socket
     _socketService = ChatSocketService();
@@ -89,49 +95,43 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
 
     _messageSubscription = _socketService.onNewMessage.listen((data) {
       if (mounted) {
+        final newMessage = ChatMessage.fromJson(data);
+        final isFromMe = newMessage.senderId.toString() == currentUserId.toString();
+
         setState(() {
-          final newMessage = ChatMessage.fromJson(data);
-
-          // Kiểm tra xem tin nhắn đã tồn tại chưa (tránh trùng lặp do Optimistic Update)
-          final isFromMe =
-              newMessage.senderId.toString() == currentUserId.toString();
-
           if (isFromMe) {
-            // Nếu là tin nhắn của mình, tìm tin nhắn tạm thời có cùng nội dung để thay thế/xóa
             final tempIndex = _messages.indexWhere(
-              (m) =>
-                  m.senderId == currentUserId &&
-                  m.content == newMessage.content &&
-                  m.id > 1000000, // Giả định ID tạm là timestamp rất lớn
+              (m) => m.senderId == currentUserId && m.content == newMessage.content && m.id > 1000000,
             );
-
-            if (tempIndex != -1) {
-              _messages.removeAt(tempIndex);
-            }
+            if (tempIndex != -1) _messages.removeAt(tempIndex);
           }
 
-          // Kiểm tra trùng ID thực tế
           if (!_messages.any((m) => m.id == newMessage.id)) {
             _messages.insert(0, newMessage);
-          }
-
-          // Bắn thông báo nếu tin nhắn là của đối phương
-          if (!isFromMe) {
-            String body = newMessage.content;
-            if (newMessage.type.toString().contains('IMAGE') ||
-                data['type'] == 'IMAGE') {
-              body = '[Hình ảnh]';
-            } else if (newMessage.type.toString().contains('VIDEO') ||
-                data['type'] == 'VIDEO') {
-              body = '[Video]';
-            } else if (newMessage.type.toString().contains('QUOTE_CARD') ||
-                data['type'] == 'QUOTE_CARD') {
-              body = '[Yêu cầu báo giá]';
+            
+            // TỰ ĐỘNG ĐÁNH DẤU ĐÃ ĐỌC
+            if (!isFromMe) {
+              ApiService().markAsRead(newMessage.id);
             }
-            NotificationService.showNewMessageNotification(
-              newMessage.sender?.fullName ?? widget.receiver.fullName,
-              body,
-            );
+
+            // Bắn thông báo nếu tin nhắn là của đối phương
+            if (!isFromMe) {
+              String body = newMessage.content;
+              if (newMessage.type.toString().contains('IMAGE') ||
+                  data['type'] == 'IMAGE') {
+                body = '[Hình ảnh]';
+              } else if (newMessage.type.toString().contains('VIDEO') ||
+                  data['type'] == 'VIDEO') {
+                body = '[Video]';
+              } else if (newMessage.type.toString().contains('QUOTE_CARD') ||
+                  data['type'] == 'QUOTE_CARD') {
+                body = '[Yêu cầu báo giá]';
+              }
+              NotificationService.showNewMessageNotification(
+                newMessage.sender?.fullName ?? widget.receiver.fullName,
+                body,
+              );
+            }
           }
         });
         _scrollToBottom();
@@ -151,6 +151,19 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
             } else {
               msg.metadata = {'quoteStatus': status};
             }
+          }
+        });
+      }
+    });
+
+    // Lắng nghe sự kiện JOB_COMPLETED từ thợ
+    _jobStatusSubscription = _socketService.onJobCompleted.listen((data) {
+      if (mounted) {
+        setState(() => _isJobCompleted = true);
+        // Tự động mở BottomSheet đánh giá
+        Future.delayed(const Duration(milliseconds: 800), () {
+          if (mounted && !_hasReviewed) {
+            _showReviewSheet();
           }
         });
       }
@@ -186,6 +199,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     _messageSubscription?.cancel();
     _connectionSubscription?.cancel();
     _quoteSubscription?.cancel();
+    _jobStatusSubscription?.cancel();
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -194,11 +208,75 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
   void _scrollToBottom() {
     if (_scrollController.hasClients) {
       _scrollController.animateTo(
-        0.0, // Vì reverse: true, 0.0 là vị trí cuối cùng dưới đáy
+        0.0,
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOut,
       );
     }
+  }
+
+  Future<void> _showReviewSheet() async {
+    final result = await ReviewBottomSheet.show(
+      context,
+      sessionId: widget.sessionId,
+      technicianName: widget.receiver.fullName,
+      technicianAvatarUrl: widget.receiver.avatarUrl,
+    );
+    if (result == true && mounted) {
+      setState(() => _hasReviewed = true);
+    }
+  }
+
+  Widget _buildCompletedBanner() {
+    if (!_isJobCompleted) return const SizedBox.shrink();
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [Colors.green[600]!, Colors.green[400]!],
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
+          const SizedBox(width: 8),
+          const Expanded(
+            child: Text(
+              'Đơn hàng đã hoàn thành! 🎉',
+              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+            ),
+          ),
+          if (!_hasReviewed)
+            GestureDetector(
+              onTap: _showReviewSheet,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  'Đánh giá',
+                  style: TextStyle(
+                    color: Colors.green[700],
+                    fontWeight: FontWeight.bold,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+            )
+          else
+            const Row(
+              children: [
+                Icon(Icons.star_rounded, color: Colors.amber, size: 16),
+                SizedBox(width: 4),
+                Text('Đã đánh giá', style: TextStyle(color: Colors.white, fontSize: 12)),
+              ],
+            ),
+        ],
+      ),
+    );
   }
 
   void _showSnackBar(String msg, [Color color = Colors.green]) {
@@ -282,6 +360,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
         child: Column(
           children: [
             _buildConnectionBanner(),
+            _buildCompletedBanner(), // ← Banner hoàn thành + nút đánh giá
             Expanded(
               child: _isLoadingHistory
                   ? Center(
@@ -296,7 +375,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                     )
                   : ListView.builder(
                       controller: _scrollController,
-                      reverse: true, // Tin nhắn mới ở dưới cùng
+                      reverse: true,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 16,
                         vertical: 10,
@@ -331,7 +410,35 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                   ],
                 ),
               ),
-            _buildBottomInput(),
+            // Nếu đơn hoàn thành → ẩn input, hiện nút đánh giá lớn
+            if (_isJobCompleted && !_hasReviewed)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 52,
+                  child: ElevatedButton.icon(
+                    onPressed: _showReviewSheet,
+                    icon: const Icon(Icons.star_rounded, color: Colors.white),
+                    label: const Text(
+                      'ĐÁNH GIÁ CHẤT LƯỢNG THỢ',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: Colors.white,
+                      ),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.orange[700],
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else if (!_isJobCompleted)
+              _buildBottomInput(),
           ],
         ),
       ),
