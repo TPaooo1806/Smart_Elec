@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'job_board_screen.dart';
 import 'tech_messages_screen.dart';
+import '../Screens/chat_screen.dart';
 
 class TechnicianMainScreen extends StatefulWidget {
   const TechnicianMainScreen({super.key});
@@ -120,11 +121,11 @@ class TechAIAssistantBottomSheet extends StatelessWidget {
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 20),
               children: [
-                _buildAICard("💡 Tra cứu mã lỗi", "Giải mã các ký hiệu lỗi của máy lạnh, máy giặt..."),
-                _buildAICard("📖 Sơ đồ mạch điện", "Xem sơ đồ đấu dây của các dòng thiết bị phổ biến"),
-                _buildAICard("⚡ Tư vấn an toàn", "Quy trình xử lý các ca rò điện, cháy chập nguy hiểm"),
+                _buildAICard(context, "💡 Tra cứu mã lỗi", "Giải mã các ký hiệu lỗi của máy lạnh, máy giặt...", "Hãy tra cứu mã lỗi và hướng dẫn cách khắc phục giúp tôi."),
+                _buildAICard(context, "📖 Sơ đồ mạch điện", "Xem sơ đồ đấu dây của các dòng thiết bị phổ biến", "Tôi muốn xem sơ đồ mạch điện chi tiết. Hãy cung cấp cho tôi."),
+                _buildAICard(context, "⚡ Tư vấn an toàn", "Quy trình xử lý các ca rò điện, cháy chập nguy hiểm", "Tôi đang xử lý một ca rò điện/cháy chập. Hãy tư vấn quy trình an toàn ngay lập tức."),
                 const SizedBox(height: 20),
-                const Center(child: Text("Tính năng đang được huấn luyện dữ liệu chuyên môn...", style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic))),
+                const Center(child: Text("Hệ thống RAG đã được tích hợp kiến thức chuyên môn.", style: TextStyle(color: Colors.green, fontStyle: FontStyle.italic))),
               ],
             ),
           ),
@@ -133,7 +134,7 @@ class TechAIAssistantBottomSheet extends StatelessWidget {
     );
   }
 
-  Widget _buildAICard(String title, String desc) {
+  Widget _buildAICard(BuildContext context, String title, String desc, String query) {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
@@ -142,6 +143,15 @@ class TechAIAssistantBottomSheet extends StatelessWidget {
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
         subtitle: Text(desc, style: const TextStyle(fontSize: 12)),
         trailing: const Icon(Icons.chevron_right),
+        onTap: () {
+          Navigator.pop(context); // Đóng BottomSheet
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => ChatScreen(initialQuery: query),
+            ),
+          );
+        },
       ),
     );
   }
