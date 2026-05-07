@@ -917,7 +917,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 ],
               ),
             Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 GestureDetector(
                   onTap: _isChatLocked || !_speechEnabled
@@ -925,7 +925,7 @@ class _ChatScreenState extends State<ChatScreen> {
                       : _toggleListening,
                   child: Container(
                     padding: const EdgeInsets.all(8),
-                    margin: const EdgeInsets.only(bottom: 4),
+                    margin: EdgeInsets.zero,
                     decoration: BoxDecoration(
                       color: _isListening
                           ? Colors.red.shade100
@@ -952,7 +952,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     size: 26,
                   ),
                   onPressed: _isChatLocked || _isLoading ? null : _pickImage,
-                  padding: const EdgeInsets.only(bottom: 12, left: 4, right: 8),
+                  padding: const EdgeInsets.all(8),
                   constraints: const BoxConstraints(),
                 ),
                 Expanded(
@@ -1000,7 +1000,7 @@ class _ChatScreenState extends State<ChatScreen> {
                     duration: const Duration(milliseconds: 200),
                     width: 44,
                     height: 44,
-                    margin: const EdgeInsets.only(bottom: 2),
+                    margin: EdgeInsets.zero,
                     decoration: BoxDecoration(
                       color: _isChatLocked || _isLoading
                           ? Colors.grey.shade300

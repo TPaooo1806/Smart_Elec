@@ -7,6 +7,7 @@ class ChatSession {
   final DateTime updatedAt;
   final SessionUser? customer;
   final SessionUser? technician;
+  final Map<String, dynamic>? review;
   final List<SessionMessage> messages;
 
   ChatSession({
@@ -18,6 +19,7 @@ class ChatSession {
     required this.updatedAt,
     this.customer,
     this.technician,
+    this.review,
     required this.messages,
   });
 
@@ -33,6 +35,7 @@ class ChatSession {
       technician: json['technician'] != null
           ? SessionUser.fromJson(json['technician'])
           : null,
+      review: json['review'],
       messages: (json['messages'] as List?)
               ?.map((m) => SessionMessage.fromJson(m))
               .toList() ??
@@ -46,12 +49,14 @@ class SessionUser {
   final String? fullName;
   final String? avatarUrl;
   final String role;
+  final String? phoneNumber;
 
   SessionUser({
     required this.id,
     this.fullName,
     this.avatarUrl,
     required this.role,
+    this.phoneNumber,
   });
 
   factory SessionUser.fromJson(Map<String, dynamic> json) {
@@ -59,7 +64,8 @@ class SessionUser {
       id: json['id'],
       fullName: json['fullName'],
       avatarUrl: json['avatarUrl'],
-      role: json['role'],
+      role: json['role'] ?? 'USER',
+      phoneNumber: json['phoneNumber'],
     );
   }
 }

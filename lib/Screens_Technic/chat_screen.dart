@@ -43,8 +43,12 @@ class _TechChatScreenState extends State<TechChatScreen> {
   bool _isLoadingHistory = true;
   bool _isUploadingMedia = false;
   String _connectionStatus = 'Đang kết nối...';
+  String _sessionStatus = 'MATCHED'; // Mặc định là vừa nhận đơn
 
   final List<ChatMessage> _messages = [];
+  StreamSubscription? _statusSubscription;
+
+  bool _isProcessing = false;
 
   @override
   void initState() {
@@ -65,6 +69,21 @@ class _TechChatScreenState extends State<TechChatScreen> {
       debugPrint("Lỗi giải mã token: $e");
     }
 
+    // 1. Lấy trạng thái ban đầu của phiên chat ngay lập tức từ Server
+    try {
+      final session = await ApiService.getSessionById(widget.sessionId);
+      if (mounted) {
+        setState(() {
+          _sessionStatus = session.status;
+        });
+        if (session.status == 'CANCELLED') {
+          _showCancelledDialog();
+        }
+      }
+    } catch (e) {
+      debugPrint("Lỗi tải thông tin phiên chat: $e");
+    }
+
     await _loadChatHistory();
     // Đánh dấu đã xem toàn bộ khi vừa vào phòng
     ApiService().markAllAsRead(widget.sessionId);
@@ -78,15 +97,17 @@ class _TechChatScreenState extends State<TechChatScreen> {
     _messageSubscription = _socketService.onNewMessage.listen((data) {
       if (mounted) {
         final newMessage = ChatMessage.fromJson(data);
-        final isFromMe = newMessage.senderId == currentUserId;
+        final isFromMe = currentUserId != null && newMessage.senderId.toString() == currentUserId.toString();
 
         setState(() {
           // Xóa tin tạm nếu có
           if (isFromMe) {
             final tempIndex = _messages.indexWhere(
-              (m) => m.senderId == currentUserId && m.content == newMessage.content && m.id > 1000000,
+              (m) => m.id > 1000000 && m.content.trim() == newMessage.content.trim(),
             );
-            if (tempIndex != -1) _messages.removeAt(tempIndex);
+            if (tempIndex != -1) {
+              _messages.removeAt(tempIndex);
+            }
           }
 
           // Thêm tin thật nếu chưa có
@@ -120,6 +141,15 @@ class _TechChatScreenState extends State<TechChatScreen> {
       }
     });
 
+    _statusSubscription = _socketService.onJobStatusChanged.listen((data) {
+      if (mounted && data['sessionId']?.toString() == widget.sessionId.toString()) {
+        setState(() => _sessionStatus = data['status']);
+        if (data['status'] == 'CANCELLED') {
+          _showCancelledDialog();
+        }
+      }
+    });
+
     await _socketService.connect(widget.sessionId);
   }
 
@@ -143,6 +173,7 @@ class _TechChatScreenState extends State<TechChatScreen> {
     _messageSubscription?.cancel();
     _connectionSubscription?.cancel();
     _quoteSubscription?.cancel();
+    _statusSubscription?.cancel();
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -154,9 +185,21 @@ class _TechChatScreenState extends State<TechChatScreen> {
     }
   }
 
-  void _handleSendText() {
+  Future<void> _handleSendText() async {
     final text = _textController.text.trim();
     if (text.isEmpty) return;
+
+    // Đảm bảo có currentUserId trước khi gửi
+    if (currentUserId == null) {
+      try {
+        final token = await _secureStorage.read(key: 'jwt_token');
+        if (token != null) {
+          final decodedToken = JwtDecoder.decode(token);
+          currentUserId = int.tryParse(decodedToken['sub'].toString());
+        }
+      } catch (e) {}
+    }
+
     _textController.clear();
 
     final tempMsg = ChatMessage(
@@ -203,9 +246,73 @@ class _TechChatScreenState extends State<TechChatScreen> {
                       itemBuilder: (context, index) => _buildMessageBubble(_messages[index]),
                     ),
             ),
+            if (_isUploadingMedia)
+              Padding(
+                padding: const EdgeInsets.all(8.0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 8),
+                    const Text(
+                      "Đang tải tệp lên...",
+                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
             _buildBottomInput(),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildStatusBadge() {
+    String label = "Đang xử lý";
+    Color color = Colors.grey;
+
+    switch (_sessionStatus) {
+      case 'MATCHED':
+        label = "Chờ di chuyển";
+        color = Colors.orange;
+        break;
+      case 'EN_ROUTE':
+        label = "Đang đến";
+        color = Colors.blue;
+        break;
+      case 'ARRIVED':
+        label = "Đã đến nơi";
+        color = Colors.indigo;
+        break;
+      case 'IN_PROGRESS':
+        label = "Đang sửa";
+        color = Colors.purple;
+        break;
+      case 'COMPLETED':
+        label = "Hoàn thành";
+        color = Colors.green;
+        break;
+      case 'CANCELLED':
+        label = "Đã hủy";
+        color = Colors.red;
+        break;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        border: Border.all(color: color),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold),
       ),
     );
   }
@@ -227,15 +334,247 @@ class _TechChatScreenState extends State<TechChatScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(widget.receiver.fullName, style: const TextStyle(color: Colors.black87, fontSize: 16, fontWeight: FontWeight.bold)),
+                Row(
+                  children: [
+                    Text(widget.receiver.fullName, style: const TextStyle(color: Colors.black87, fontSize: 16, fontWeight: FontWeight.bold)),
+                    const SizedBox(width: 8),
+                    if (_isProcessing)
+                      const SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.blue),
+                      )
+                    else
+                      _buildStatusBadge(),
+                  ],
+                ),
                 Text(_connectionStatus, style: TextStyle(color: _connectionStatus == 'Đã kết nối' ? Colors.green : Colors.grey, fontSize: 12)),
               ],
             ),
           ),
         ],
       ),
+      actions: [
+        PopupMenuButton<String>(
+          icon: const Icon(Icons.more_vert, color: Colors.blueAccent),
+          onSelected: (value) async {
+            if (value == 'call') {
+              _handleCallCustomer();
+            } else if (value == 'start_moving') {
+              if (_isProcessing) return;
+              setState(() => _isProcessing = true);
+              try {
+                await ApiService.startEnRoute(widget.sessionId);
+                if (mounted) {
+                  setState(() {
+                    _sessionStatus = 'EN_ROUTE';
+                    _isProcessing = false;
+                  });
+                }
+              } catch (e) {
+                if (mounted) {
+                  setState(() => _isProcessing = false);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text("❌ Lỗi mạng: $e"), backgroundColor: Colors.red),
+                  );
+                }
+              }
+            } else if (value == 'confirm_arrival') {
+              if (_isProcessing) return;
+              setState(() => _isProcessing = true);
+              try {
+                await ApiService.confirmArrival(widget.sessionId);
+                if (mounted) {
+                  setState(() {
+                    _sessionStatus = 'ARRIVED';
+                    _isProcessing = false;
+                  });
+                }
+              } catch (e) {
+                if (mounted) {
+                  setState(() => _isProcessing = false);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text("❌ Lỗi mạng: $e"), backgroundColor: Colors.red),
+                  );
+                }
+              }
+            } else if (value == 'complete') {
+              _showCompleteJobDialog();
+            } else if (value == 'cancel') {
+              _handleCancelJob();
+            }
+          },
+          itemBuilder: (context) => [
+            const PopupMenuItem(
+              value: 'call',
+              child: Row(
+                children: [
+                  Icon(Icons.call, color: Colors.green, size: 20),
+                  SizedBox(width: 8),
+                  Text('Gọi cho khách'),
+                ],
+              ),
+            ),
+            if (_sessionStatus == 'MATCHED')
+              const PopupMenuItem(
+                value: 'start_moving',
+                child: Row(
+                  children: [
+                    Icon(Icons.directions_car, color: Colors.orange, size: 20),
+                    SizedBox(width: 8),
+                    Text('Bắt đầu di chuyển'),
+                  ],
+                ),
+              ),
+            if (_sessionStatus == 'EN_ROUTE')
+              const PopupMenuItem(
+                value: 'confirm_arrival',
+                child: Row(
+                  children: [
+                    Icon(Icons.location_on, color: Colors.blue, size: 20),
+                    SizedBox(width: 8),
+                    Text('Đã đến nơi'),
+                  ],
+                ),
+              ),
+            if (_sessionStatus == 'IN_PROGRESS')
+              const PopupMenuItem(
+                value: 'complete',
+                child: Row(
+                  children: [
+                    Icon(Icons.check_circle, color: Colors.green, size: 20),
+                    SizedBox(width: 8),
+                    Text('Hoàn thành công việc'),
+                  ],
+                ),
+              ),
+            if (_sessionStatus == 'MATCHED' || _sessionStatus == 'EN_ROUTE' || _sessionStatus == 'IN_PROGRESS')
+              const PopupMenuItem(
+                value: 'cancel',
+                child: Row(
+                  children: [
+                    Icon(Icons.cancel_outlined, color: Colors.red, size: 20),
+                    SizedBox(width: 8),
+                    Text('Hủy đơn hàng (Từ bỏ)', style: TextStyle(color: Colors.red)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(width: 5),
+      ],
     );
   }
+
+  void _handleCallCustomer() async {
+    final phone = widget.receiver.phoneNumber;
+    if (phone == null) return;
+    final url = 'tel:$phone';
+    if (await canLaunchUrl(Uri.parse(url))) {
+      await launchUrl(Uri.parse(url));
+    }
+  }
+
+  void _showCancelledDialog() {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text("🛑 ĐƠN HÀNG ĐÃ BỊ HỦY", style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+        content: const Text("Khách hàng đã hủy đơn hàng này. Vui lòng không di chuyển đến vị trí khách hàng nữa."),
+        actions: [
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context); // Đóng dialog
+              Navigator.pop(context); // Thoát trang chat
+            },
+            child: const Text("Xác nhận và Quay lại"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showCompleteJobDialog() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Xác nhận hoàn thành"),
+        content: const Text("Bạn đã hoàn thành công việc và muốn kết thúc đơn hàng này chứ?"),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Hủy")),
+          ElevatedButton(
+            onPressed: () async {
+              if (_isProcessing) return;
+              Navigator.pop(context);
+              setState(() => _isProcessing = true);
+              try {
+                await ApiService.completeJob(widget.sessionId);
+                if (mounted) {
+                  setState(() => _isProcessing = false);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("🎉 Đã xác nhận hoàn thành đơn hàng!"), backgroundColor: Colors.green),
+                  );
+                  Navigator.pop(context); // Quay về danh sách đơn
+                }
+              } catch (e) {
+                if (mounted) {
+                  setState(() => _isProcessing = false);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text("❌ Lỗi mạng: $e"), backgroundColor: Colors.red),
+                  );
+                }
+              }
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+            child: const Text("Xác nhận", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _handleCancelJob() async {
+    if (_isProcessing) return;
+
+    final bool? confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Xác nhận hủy đơn"),
+        content: const Text("Bạn có chắc chắn muốn hủy (từ bỏ) đơn hàng này không? Đơn sẽ được chuyển lại cho thợ khác."),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text("Quay lại")),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(context, true),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text("Xác nhận hủy", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm == true) {
+      setState(() => _isProcessing = true);
+      try {
+        await ApiService.cancelJobTech(widget.sessionId);
+        if (mounted) {
+          setState(() => _isProcessing = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text("✅ Đã hủy đơn hàng thành công."), backgroundColor: Colors.green),
+          );
+          Navigator.pop(context);
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() => _isProcessing = false);
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text("❌ Lỗi mạng khi hủy đơn: $e"), backgroundColor: Colors.red),
+          );
+        }
+      }
+    }
+  }
+
 
   Widget _buildMessageBubble(ChatMessage message) {
     final isMe = message.senderId == currentUserId;
@@ -248,7 +587,23 @@ class _TechChatScreenState extends State<TechChatScreen> {
             mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              if (!isMe) const SizedBox(width: 36), // Giữ chỗ cho avatar khách nếu cần
+              if (!isMe)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: CircleAvatar(
+                    radius: 14,
+                    backgroundColor: primaryBlue.withOpacity(0.1),
+                    backgroundImage: message.sender?.avatarUrl != null
+                        ? NetworkImage(message.sender!.avatarUrl!)
+                        : null,
+                    child: message.sender?.avatarUrl == null
+                        ? Text(
+                            (message.sender?.fullName ?? widget.receiver.fullName).substring(0, 1).toUpperCase(),
+                            style: TextStyle(color: primaryBlue, fontSize: 10, fontWeight: FontWeight.bold),
+                          )
+                        : null,
+                  ),
+                ),
               Flexible(
                 child: Container(
                   padding: message.type == MessageType.TEXT ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10) : EdgeInsets.zero,
@@ -278,6 +633,34 @@ class _TechChatScreenState extends State<TechChatScreen> {
         return ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: CachedNetworkImage(imageUrl: message.content, width: 220, placeholder: (context, url) => const CircularProgressIndicator()),
+        );
+      case MessageType.VIDEO:
+        return GestureDetector(
+          onTap: () async {
+            final url = Uri.parse(message.content);
+            if (await canLaunchUrl(url)) {
+              await launchUrl(url, mode: LaunchMode.externalApplication);
+            }
+          },
+          child: Container(
+            width: 200,
+            height: 150,
+            decoration: BoxDecoration(
+              color: Colors.black,
+              borderRadius: BorderRadius.circular(15),
+            ),
+            child: const Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.play_circle_fill, color: Colors.white, size: 50),
+                SizedBox(height: 8),
+                Text(
+                  "Video - Nhấn để xem",
+                  style: TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
         );
       case MessageType.QUOTE_CARD:
         return _buildQuoteCard(message.metadata ?? {}, isMe);
@@ -363,8 +746,26 @@ class _TechChatScreenState extends State<TechChatScreen> {
     Navigator.pop(context);
     final XFile? file = await _picker.pickImage(source: source, imageQuality: 70);
     if (file != null) {
-      final bytes = await file.readAsBytes();
-      await ApiService.uploadChatImage(widget.sessionId, bytes, file.name);
+      if (mounted) setState(() => _isUploadingMedia = true);
+      try {
+        final response = await ApiService.uploadChatImage(widget.sessionId, file.path, file.name);
+        
+        if (response['data'] != null && mounted) {
+          final newMessage = ChatMessage.fromJson(response['data']);
+          setState(() {
+            if (!_messages.any((m) => m.id == newMessage.id)) {
+              _messages.insert(0, newMessage);
+            }
+            _isUploadingMedia = false;
+          });
+          _scrollToBottom();
+        } else {
+          if (mounted) setState(() => _isUploadingMedia = false);
+        }
+      } catch (e) {
+        if (mounted) setState(() => _isUploadingMedia = false);
+        debugPrint("Lỗi upload ảnh: $e");
+      }
     }
   }
 }

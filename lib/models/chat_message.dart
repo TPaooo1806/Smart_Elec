@@ -5,20 +5,23 @@ class User {
   final String fullName;
   final String? avatarUrl;
   final String role;
+  final String? phoneNumber;
 
   User({
     required this.id,
     required this.fullName,
     this.avatarUrl,
     required this.role,
+    this.phoneNumber,
   });
 
   factory User.fromJson(Map<String, dynamic> json) {
     return User(
       id: json['id'],
-      fullName: json['fullName'],
+      fullName: json['fullName'] ?? 'Người dùng',
       avatarUrl: json['avatarUrl'],
-      role: json['role'],
+      role: json['role'] ?? 'USER',
+      phoneNumber: json['phoneNumber'],
     );
   }
 }

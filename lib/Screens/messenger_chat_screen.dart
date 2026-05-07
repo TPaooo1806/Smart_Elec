@@ -41,6 +41,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
   StreamSubscription? _connectionSubscription;
   StreamSubscription? _quoteSubscription;
   StreamSubscription? _jobStatusSubscription;
+  StreamSubscription? _statusChangedSubscription;
 
   int? currentUserId;
   bool _isTyping = false;
@@ -49,6 +50,8 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
   bool _isJobCompleted = false;  // Đơn đã hoàn thành
   bool _hasReviewed = false;     // Đã review chưa
   String _connectionStatus = 'Đang kết nối...';
+  String _sessionStatus = 'AI_CONSULTING';
+  DateTime? _sessionUpdatedAt;
 
   // Danh sách tin nhắn thật
   final List<ChatMessage> _messages = [];
@@ -76,8 +79,36 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
       debugPrint("Lỗi giải mã token: $e");
     }
 
-    // Nếu không parse được, gán default = 3 để test
-    currentUserId ??= 3;
+    // Nếu không parse được, log lỗi rõ ràng (Không gán default để tránh lỗi UI)
+    if (currentUserId == null) {
+      debugPrint("❌ CRITICAL: Không xác định được currentUserId từ Token!");
+    }
+
+    // 1. Lấy thông tin session để biết status ban đầu (Rất quan trọng để hiện đúng UI)
+    try {
+      final session = await ApiService.getSessionById(widget.sessionId);
+      if (mounted) {
+        setState(() {
+          _sessionStatus = session.status;
+          _sessionUpdatedAt = session.updatedAt;
+          _hasReviewed = session.review != null;
+          if (session.status == 'COMPLETED') {
+            _isJobCompleted = true;
+          }
+        });
+
+        // Tự động mở BottomSheet đánh giá nếu trạng thái là COMPLETED và chưa review
+        if (session.status == 'COMPLETED' && !_hasReviewed) {
+          Future.delayed(const Duration(milliseconds: 1000), () {
+            if (mounted && !_hasReviewed) {
+              _showReviewSheet();
+            }
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint("Lỗi lấy thông tin session: $e");
+    }
 
     // 2. Tải lịch sử tin nhắn
     await _loadChatHistory();
@@ -93,19 +124,48 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
       }
     });
 
+    _statusChangedSubscription = _socketService.onJobStatusChanged.listen((data) {
+      if (mounted && data['sessionId']?.toString() == widget.sessionId.toString()) {
+        setState(() {
+          _sessionStatus = data['status'];
+          _sessionUpdatedAt = DateTime.now();
+          if (data['status'] == 'COMPLETED') {
+            _isJobCompleted = true;
+          }
+        });
+        
+        if (data['message'] != null) {
+          _showSnackBar(data['message'], Colors.blueAccent);
+        }
+
+        // Tự động mở BottomSheet đánh giá nếu trạng thái là COMPLETED
+        if (data['status'] == 'COMPLETED' && !_hasReviewed) {
+          Future.delayed(const Duration(milliseconds: 1000), () {
+            if (mounted && !_hasReviewed) {
+              _showReviewSheet();
+            }
+          });
+        }
+      }
+    });
+
     _messageSubscription = _socketService.onNewMessage.listen((data) {
       if (mounted) {
         final newMessage = ChatMessage.fromJson(data);
-        final isFromMe = newMessage.senderId.toString() == currentUserId.toString();
+        final isFromMe = currentUserId != null && newMessage.senderId.toString() == currentUserId.toString();
 
         setState(() {
           if (isFromMe) {
+            // 1. Tìm và xóa tin nhắn tạm thời (id > 1000000) có nội dung khớp
             final tempIndex = _messages.indexWhere(
-              (m) => m.senderId == currentUserId && m.content == newMessage.content && m.id > 1000000,
+              (m) => m.id > 1000000 && m.content.trim() == newMessage.content.trim(),
             );
-            if (tempIndex != -1) _messages.removeAt(tempIndex);
+            if (tempIndex != -1) {
+              _messages.removeAt(tempIndex);
+            }
           }
 
+          // 2. Chỉ thêm tin nhắn mới nếu nó chưa tồn tại (theo ID thật từ Server)
           if (!_messages.any((m) => m.id == newMessage.id)) {
             _messages.insert(0, newMessage);
             
@@ -158,10 +218,10 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
 
     // Lắng nghe sự kiện JOB_COMPLETED từ thợ
     _jobStatusSubscription = _socketService.onJobCompleted.listen((data) {
-      if (mounted) {
+      if (mounted && data['sessionId']?.toString() == widget.sessionId.toString()) {
         setState(() => _isJobCompleted = true);
         // Tự động mở BottomSheet đánh giá
-        Future.delayed(const Duration(milliseconds: 800), () {
+        Future.delayed(const Duration(milliseconds: 1000), () {
           if (mounted && !_hasReviewed) {
             _showReviewSheet();
           }
@@ -200,6 +260,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     _connectionSubscription?.cancel();
     _quoteSubscription?.cancel();
     _jobStatusSubscription?.cancel();
+    _statusChangedSubscription?.cancel();
     _textController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -222,8 +283,11 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
       technicianName: widget.receiver.fullName,
       technicianAvatarUrl: widget.receiver.avatarUrl,
     );
-    if (result == true && mounted) {
-      setState(() => _hasReviewed = true);
+
+    if (mounted) {
+      // Dù có review hay không, khi đóng sheet này ta thoát màn hình chat luôn
+      // vì đơn đã hoàn thành và sẽ bị ẩn khỏi danh sách tin nhắn.
+      Navigator.pop(context);
     }
   }
 
@@ -279,6 +343,59 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     );
   }
 
+  Widget _buildStatusBadge() {
+    String label = "Đang xử lý";
+    Color color = Colors.grey;
+
+    switch (_sessionStatus) {
+      case 'AI_CONSULTING':
+        label = "Tư vấn AI";
+        color = Colors.teal;
+        break;
+      case 'BROADCASTING':
+        label = "Tìm thợ...";
+        color = Colors.blue;
+        break;
+      case 'MATCHED':
+        label = "Chờ thợ đi";
+        color = Colors.orange;
+        break;
+      case 'EN_ROUTE':
+        label = "Thợ đang đến";
+        color = Colors.blue;
+        break;
+      case 'ARRIVED':
+        label = "Thợ đã đến";
+        color = Colors.indigo;
+        break;
+      case 'IN_PROGRESS':
+        label = "Đang sửa";
+        color = Colors.purple;
+        break;
+      case 'COMPLETED':
+        label = "Hoàn thành";
+        color = Colors.green;
+        break;
+      case 'CANCELLED':
+        label = "Đã hủy";
+        color = Colors.red;
+        break;
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.1),
+        border: Border.all(color: color),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold),
+      ),
+    );
+  }
+
   void _showSnackBar(String msg, [Color color = Colors.green]) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -293,6 +410,19 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     final text = _textController.text.trim();
     if (text.isEmpty) return;
 
+    // Đảm bảo có currentUserId trước khi gửi để tránh lỗi duplicate
+    if (currentUserId == null) {
+      try {
+        final token = await _secureStorage.read(key: 'jwt_token');
+        if (token != null) {
+          final decodedToken = JwtDecoder.decode(token);
+          currentUserId = int.tryParse(decodedToken['sub'].toString());
+        }
+      } catch (e) {
+        debugPrint("Lỗi nạp nhanh currentUserId: $e");
+      }
+    }
+
     _textController.clear();
     setState(() => _isTyping = false);
 
@@ -306,7 +436,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
       content: text,
       createdAt: DateTime.now(),
       sender: null,
-      isRead: false, // Sẽ được cập nhật khi socket phản hồi
+      isRead: false,
     );
 
     setState(() {
@@ -336,15 +466,26 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
 
       setState(() => _isUploadingMedia = true);
 
-      final bytes = await file.readAsBytes();
+      final filePath = file.path;
       final fileName = file.name;
 
       // Gọi API Upload qua REST (Multipart)
-      await ApiService.uploadChatImage(widget.sessionId, bytes, fileName);
+      final response = await ApiService.uploadChatImage(widget.sessionId, filePath, fileName);
 
-      // Upload thành công, Backend sẽ tự phát sự kiện 'new_message' qua Socket
-
-      setState(() => _isUploadingMedia = false);
+      // Cập nhật UI ngay lập tức với dữ liệu trả về từ Server
+      if (response['data'] != null && mounted) {
+        final newMessage = ChatMessage.fromJson(response['data']);
+        setState(() {
+          // Chỉ insert nếu socket chưa kịp insert (tránh trùng lặp)
+          if (!_messages.any((m) => m.id == newMessage.id)) {
+            _messages.insert(0, newMessage);
+          }
+          _isUploadingMedia = false;
+        });
+        _scrollToBottom();
+      } else {
+        setState(() => _isUploadingMedia = false);
+      }
     } catch (e) {
       setState(() => _isUploadingMedia = false);
       _showSnackBar(e.toString().replaceAll('Exception: ', ''), Colors.red);
@@ -455,12 +596,15 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
         children: [
           CircleAvatar(
             radius: 18,
-            backgroundColor: Colors.grey[300],
+            backgroundColor: primaryOrange.withOpacity(0.1),
             backgroundImage: widget.receiver.avatarUrl != null
                 ? NetworkImage(widget.receiver.avatarUrl!)
                 : null,
             child: widget.receiver.avatarUrl == null
-                ? const Icon(Icons.person, color: Colors.white)
+                ? Text(
+                    widget.receiver.fullName.substring(0, 1).toUpperCase(),
+                    style: TextStyle(color: primaryOrange, fontWeight: FontWeight.bold),
+                  )
                 : null,
           ),
           const SizedBox(width: 10),
@@ -468,13 +612,22 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  widget.receiver.fullName,
-                  style: const TextStyle(
-                    color: Colors.black87,
-                    fontSize: 16,
-                    fontWeight: FontWeight.bold,
-                  ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        widget.receiver.fullName,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.black87,
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _buildStatusBadge(),
+                  ],
                 ),
                 Text(
                   _connectionStatus,
@@ -489,16 +642,156 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
         ],
       ),
       actions: [
-        IconButton(
-          icon: Icon(Icons.call, color: primaryOrange),
-          onPressed: () {},
-        ),
-        IconButton(
-          icon: Icon(Icons.videocam, color: primaryOrange),
-          onPressed: () {},
+        PopupMenuButton<String>(
+          icon: Icon(Icons.more_vert, color: primaryOrange),
+          onSelected: (value) {
+            if (value == 'call') {
+              _handleCallTechnician();
+            } else if (value == 'cancel') {
+              _handleCancelJob();
+            } else if (value == 'redispatch') {
+              _handleRedispatchJob();
+            }
+          },
+          itemBuilder: (context) => [
+            const PopupMenuItem(
+              value: 'call',
+              child: Row(
+                children: [
+                  Icon(Icons.call, color: Colors.green, size: 20),
+                  SizedBox(width: 8),
+                  Text('Gọi cho thợ'),
+                ],
+              ),
+            ),
+            if (_sessionStatus == 'MATCHED')
+              const PopupMenuItem(
+                value: 'cancel',
+                child: Row(
+                  children: [
+                    Icon(Icons.cancel_outlined, color: Colors.red, size: 20),
+                    SizedBox(width: 8),
+                    Text('Hủy đơn hàng', style: TextStyle(color: Colors.red)),
+                  ],
+                ),
+              ),
+            if (_sessionStatus == 'MATCHED')
+              PopupMenuItem(
+                value: 'redispatch',
+                enabled: _sessionUpdatedAt == null || 
+                         DateTime.now().difference(_sessionUpdatedAt!).inMinutes >= 15,
+                child: const Row(
+                  children: [
+                    Icon(Icons.person_search_outlined, color: Colors.blue, size: 20),
+                    SizedBox(width: 8),
+                    Text('Tìm thợ khác (Đổi thợ)'),
+                  ],
+                ),
+              ),
+          ],
         ),
         const SizedBox(width: 5),
       ],
+    );
+  }
+
+  void _handleCallTechnician() async {
+    final phone = widget.receiver.phoneNumber;
+    if (phone == null) return;
+    final url = 'tel:$phone';
+    if (await canLaunchUrl(Uri.parse(url))) {
+      await launchUrl(Uri.parse(url));
+    }
+  }
+
+  void _handleCancelJob() {
+    if (_sessionStatus == 'EN_ROUTE') {
+      showDialog(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text("⚠️ Không thể hủy tự động"),
+          content: const Text(
+            "Thợ đang trên đường di chuyển đến vị trí của bạn. Nếu bạn muốn hủy, vui lòng gọi điện trực tiếp để xác nhận với thợ nhé!"
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text("Đóng"),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.pop(context);
+                _handleCallTechnician();
+              },
+              child: const Text("Gọi điện cho thợ"),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Xác nhận hủy đơn"),
+        content: const Text("Bạn có chắc chắn muốn hủy đơn hàng này không?"),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Không"),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              try {
+                await ApiService.cancelJobUser(widget.sessionId);
+                if (mounted) {
+                  _showSnackBar("Đã hủy đơn hàng thành công!");
+                  Navigator.pop(context);
+                }
+              } catch (e) {
+                _showSnackBar("Lỗi: $e", Colors.redAccent);
+              }
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+            child: const Text("Hủy đơn", style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _handleRedispatchJob() {
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text("Tìm thợ khác?"),
+        content: const Text(
+          "Bạn muốn hủy thợ hiện tại và yêu cầu hệ thống tìm thợ khác cho bạn chứ?"
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Hủy"),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              try {
+                await ApiService.redispatchJob(widget.sessionId);
+                if (mounted) {
+                  _showSnackBar("Đang tìm thợ mới cho bạn...");
+                  // Backend sẽ tự động cập nhật status sang BROADCASTING
+                }
+              } catch (e) {
+                _showSnackBar("Lỗi: $e", Colors.redAccent);
+              }
+            },
+            child: const Text("Xác nhận tìm thợ mới"),
+          ),
+        ],
+      ),
     );
   }
 
@@ -538,15 +831,14 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
                   padding: const EdgeInsets.only(right: 8),
                   child: CircleAvatar(
                     radius: 14,
-                    backgroundColor: Colors.grey[300],
+                    backgroundColor: primaryOrange.withOpacity(0.1),
                     backgroundImage: message.sender?.avatarUrl != null
                         ? NetworkImage(message.sender!.avatarUrl!)
                         : null,
                     child: message.sender?.avatarUrl == null
-                        ? const Icon(
-                            Icons.person,
-                            color: Colors.white,
-                            size: 16,
+                        ? Text(
+                            (message.sender?.fullName ?? widget.receiver.fullName).substring(0, 1).toUpperCase(),
+                            style: TextStyle(color: primaryOrange, fontSize: 10, fontWeight: FontWeight.bold),
                           )
                         : null,
                   ),
@@ -983,18 +1275,8 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
               ),
             ),
             IconButton(
-              icon: Icon(
-                _isTyping ? Icons.send : Icons.thumb_up,
-                color: primaryOrange,
-              ),
-              onPressed: () {
-                if (_isTyping) {
-                  _handleSendText();
-                } else {
-                  // Gửi nút Like qua socket
-                  _socketService.sendMessage(widget.sessionId, '👍', 'TEXT');
-                }
-              },
+              icon: Icon(Icons.send, color: primaryOrange),
+              onPressed: _handleSendText,
             ),
           ],
         ),
