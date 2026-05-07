@@ -16,9 +16,13 @@ import 'Screens/main_screen.dart';
 import 'Screens_Technic/job_board_screen.dart';
 import 'Screens_Technic/technician_main_screen.dart';
 import 'Screens_Technic/chat_screen.dart';
+import 'Screens_Technic/job_detail_screen.dart';
+
+import 'services/notification_service.dart';
+
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 // Services
-import 'services/notification_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -59,6 +63,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'SmartElec',
+      navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         primarySwatch: Colors.blue,
@@ -92,6 +97,11 @@ class MyApp extends StatelessWidget {
             );
           case '/job_board':
             return MaterialPageRoute(builder: (_) => const JobBoardScreen());
+          case '/job_detail':
+            final id = settings.arguments as String;
+            return MaterialPageRoute(
+              builder: (_) => JobDetailScreen(jobId: id),
+            );
           default:
             return MaterialPageRoute(builder: (_) => const SplashScreen());
         }

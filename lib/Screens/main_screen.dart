@@ -4,6 +4,8 @@ import 'messages_screen.dart';
 import 'appliances_screen.dart';
 import 'profile_screen.dart';
 import 'chat_screen.dart';
+import '../services/notification_service.dart';
+import '../services/location_service.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -22,6 +24,12 @@ class _MainScreenState extends State<MainScreen> {
   @override
   void initState() {
     super.initState();
+    // Tự động cập nhật tọa độ cho khách hàng khi vào app
+    LocationService.updateStatus();
+    // Kiểm tra thông báo chờ (Deep Link Grab style)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      NotificationService.checkPendingNotification();
+    });
     _screens = [
       HomeScreen(key: _homeKey),
       const MessagesScreen(),

@@ -202,6 +202,21 @@ class ApiService {
     return jsonList.map((item) => ChatSession.fromJson(item)).toList();
   }
 
+  /// Lấy thông tin chi tiết một phiên chat (bao gồm status)
+  static Future<ChatSession> getSessionById(int sessionId) async {
+    final headers = await _getHeaders();
+    final response = await http.get(
+      Uri.parse('$baseUrl/chats/$sessionId'),
+      headers: headers,
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể lấy thông tin phiên chat.');
+    }
+
+    return ChatSession.fromJson(jsonDecode(response.body));
+  }
+
   /// Lấy lịch sử tin nhắn của một phiên chat cụ thể
   static Future<List<dynamic>> getChatMessages(int sessionId) async {
     final headers = await _getHeaders();
@@ -228,22 +243,24 @@ class ApiService {
   /// Upload ảnh trong phiên chat lên Cloudflare R2 thông qua REST
   static Future<Map<String, dynamic>> uploadChatImage(
     int sessionId,
-    Uint8List fileBytes,
+    String filePath,
     String fileName,
   ) async {
     final token = await _secureStorage.read(key: 'jwt_token');
 
     var request = http.MultipartRequest(
       'POST',
-      Uri.parse('$baseUrl/chats/$sessionId/image'),
+      Uri.parse('$baseUrl/chat/upload'),
     );
 
     if (token != null) {
       request.headers['Authorization'] = 'Bearer $token';
     }
 
+    request.fields['sessionId'] = sessionId.toString();
+
     request.files.add(
-      http.MultipartFile.fromBytes('file', fileBytes, filename: fileName),
+      await http.MultipartFile.fromPath('file', filePath, filename: fileName),
     );
 
     final streamedResponse = await request.send();
@@ -274,6 +291,85 @@ class ApiService {
       throw Exception(
         'Cập nhật trạng thái báo giá thất bại. Vui lòng thử lại.',
       );
+    }
+  }
+
+  /// Xác nhận hoàn thành đơn hàng (Dùng cho Thợ)
+  static Future<void> completeJob(int sessionId) async {
+    final headers = await _getHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/chats/technician/jobs/$sessionId/complete'),
+      headers: headers,
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể hoàn thành đơn hàng. Vui lòng thử lại.');
+    }
+  }
+
+  /// Thợ bắt đầu di chuyển (Dùng cho Thợ)
+  static Future<void> startEnRoute(int sessionId) async {
+    final headers = await _getHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/chats/technician/jobs/$sessionId/start-moving'),
+      headers: headers,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final body = jsonDecode(response.body);
+      throw Exception(body['message'] ?? 'Lỗi hệ thống: ${response.statusCode}');
+    }
+  }
+
+  /// Thợ xác nhận đã đến nơi (Dùng cho Thợ)
+  static Future<void> confirmArrival(int sessionId) async {
+    final headers = await _getHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/chats/technician/jobs/$sessionId/arrived'),
+      headers: headers,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final body = jsonDecode(response.body);
+      throw Exception(body['message'] ?? 'Không thể xác nhận đã đến nơi.');
+    }
+  }
+
+
+  /// Thợ chủ động hủy đơn (Từ bỏ - Dùng cho Thợ)
+  static Future<void> cancelJobTech(int sessionId) async {
+    final headers = await _getHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/chats/technician/jobs/$sessionId/cancel'),
+      headers: headers,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final body = jsonDecode(response.body);
+      throw Exception(body['message'] ?? 'Không thể hủy đơn hàng.');
+    }
+  }
+
+  /// Khách hàng hủy đơn (Dùng cho Khách)
+  static Future<void> cancelJobUser(int sessionId) async {
+    final headers = await _getHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/chats/user/jobs/$sessionId/cancel'),
+      headers: headers,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final body = jsonDecode(response.body);
+      throw Exception(body['message'] ?? 'Không thể hủy đơn hàng.');
+    }
+  }
+
+  /// Khách hàng yêu cầu tìm thợ khác (Dùng cho Khách - Trị Ghosting)
+  static Future<void> redispatchJob(int sessionId) async {
+    final headers = await _getHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/chats/user/jobs/$sessionId/redispatch'),
+      headers: headers,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final body = jsonDecode(response.body);
+      throw Exception(body['message'] ?? 'Không thể tìm thợ khác.');
     }
   }
 
@@ -484,6 +580,34 @@ class ApiService {
       );
     } catch (_) {
       // Silent fail — không làm phiền người dùng
+    }
+  }
+
+  /// Bật/Tắt trạng thái online và cập nhật tọa độ (Dùng cho Thợ)
+  static Future<Map<String, dynamic>?> toggleOnline({
+    double? lat,
+    double? lng,
+    bool? isOnline,
+  }) async {
+    try {
+      final headers = await _getHeaders();
+      final response = await http.patch(
+        Uri.parse('$baseUrl/users/toggle-online'),
+        headers: headers,
+        body: jsonEncode({
+          if (lat != null) 'latitude': lat,
+          if (lng != null) 'longitude': lng,
+          if (isOnline != null) 'isOnline': isOnline,
+        }),
+      );
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return jsonDecode(response.body) as Map<String, dynamic>;
+      }
+      return null;
+    } catch (e) {
+      debugPrint('❌ ApiService Error (toggleOnline): $e');
+      return null;
     }
   }
 }

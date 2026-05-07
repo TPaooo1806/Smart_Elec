@@ -169,7 +169,7 @@ class _TechMessagesScreenState extends State<TechMessagesScreen> {
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17),
                           ),
                           subtitle: Text(
-                            lastMsg != null ? lastMsg['content'] : "Bắt đầu trò chuyện...",
+                            _formatLastMessage(lastMsg),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -235,5 +235,16 @@ class _TechMessagesScreenState extends State<TechMessagesScreen> {
         ],
       ),
     );
+  }
+
+  String _formatLastMessage(dynamic msg) {
+    if (msg == null) return "Bắt đầu trò chuyện...";
+    String type = msg['type']?.toString() ?? 'TEXT';
+    
+    if (type == 'IMAGE') return "[Hình ảnh]";
+    if (type == 'VIDEO') return "[Video]";
+    if (type == 'QUOTE_CARD') return "[Báo giá]";
+    
+    return msg['content'] ?? "";
   }
 }
