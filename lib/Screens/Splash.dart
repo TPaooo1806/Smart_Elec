@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:jwt_decoder/jwt_decoder.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -12,12 +14,13 @@ class _SplashScreenState extends State<SplashScreen> {
   double logoOpacity = 0;
   double logoScale = 0.8;
   bool glow = false;
+  final _storage = const FlutterSecureStorage();
 
   @override
   void initState() {
     super.initState();
 
-    // Phase 1 -> 2 (hiện logo)
+    // Hiệu ứng logo
     Future.delayed(const Duration(milliseconds: 800), () {
       if (!mounted) return;
       setState(() {
@@ -26,7 +29,6 @@ class _SplashScreenState extends State<SplashScreen> {
       });
     });
 
-    // Phase 2 -> 3 (glow)
     Future.delayed(const Duration(milliseconds: 1600), () {
       if (!mounted) return;
       setState(() {
@@ -34,11 +36,30 @@ class _SplashScreenState extends State<SplashScreen> {
       });
     });
 
-    // Chuyển màn hình
-    Future.delayed(const Duration(seconds: 3), () {
-      if (!mounted) return; // Rất quan trọng để tránh crash app
+    // Logic Tự động đăng nhập & Điều hướng
+    _handleNavigation();
+  }
+
+  Future<void> _handleNavigation() async {
+    await Future.delayed(const Duration(seconds: 3));
+    if (!mounted) return;
+
+    final token = await _storage.read(key: 'jwt_token');
+
+    if (token != null && !JwtDecoder.isExpired(token)) {
+      // Token hợp lệ -> Check role để vào đúng màn hình
+      Map<String, dynamic> decodedToken = JwtDecoder.decode(token);
+      String role = decodedToken['role'] ?? 'USER';
+
+      if (role == 'TECHNICIAN') {
+        Navigator.pushReplacementNamed(context, '/tech_main');
+      } else {
+        Navigator.pushReplacementNamed(context, '/main');
+      }
+    } else {
+      // Không có token hoặc hết hạn -> Vào Login
       Navigator.pushReplacementNamed(context, '/login');
-    });
+    }
   }
 
   @override

@@ -25,6 +25,8 @@ class ChatSocketService {
       StreamController<Map<String, dynamic>>.broadcast();
   final StreamController<Map<String, dynamic>> _jobCompletedController =
       StreamController<Map<String, dynamic>>.broadcast();
+  final StreamController<Map<String, dynamic>> _jobStatusChangedController =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   Stream<Map<String, dynamic>> get onNewMessage => _messageController.stream;
   Stream<String> get connectionStatus => _connectionStatusController.stream;
@@ -32,6 +34,7 @@ class ChatSocketService {
       _quoteUpdatedController.stream;
   Stream<Map<String, dynamic>> get onInboxUpdate => _inboxController.stream;
   Stream<Map<String, dynamic>> get onJobCompleted => _jobCompletedController.stream;
+  Stream<Map<String, dynamic>> get onJobStatusChanged => _jobStatusChangedController.stream;
 
   /// Kết nối tới Server Socket
   Future<void> connect(int? sessionId) async {
@@ -112,6 +115,12 @@ class ChatSocketService {
       } else {
         _jobCompletedController.add({'status': 'COMPLETED'});
       }
+    });
+
+    // Lắng nghe sự kiện thay đổi trạng thái đơn hàng (MATCHED -> IN_PROGRESS)
+    _socket?.on('job_status_changed', (data) {
+      debugPrint('🔄 ChatSocketService: Trạng thái đơn hàng thay đổi: $data');
+      _jobStatusChangedController.add(data);
     });
   }
 

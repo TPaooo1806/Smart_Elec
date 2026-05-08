@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'job_board_screen.dart';
 import 'tech_messages_screen.dart';
+import 'profile_screen.dart';
 import '../Screens/chat_screen.dart';
+import '../services/location_service.dart';
+import '../services/notification_service.dart';
 
 class TechnicianMainScreen extends StatefulWidget {
   const TechnicianMainScreen({super.key});
@@ -18,12 +21,18 @@ class _TechnicianMainScreenState extends State<TechnicianMainScreen> {
   @override
   void initState() {
     super.initState();
+    // Tự động cập nhật tọa độ và trạng thái online khi thợ mở app
+    LocationService.updateStatus();
+    // Kiểm tra xem có thông báo nào đang chờ xử lý không (Deep Link Grab style)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      NotificationService.checkPendingNotification();
+    });
     _screens = [
       const JobBoardScreen(), // Index 0
       const TechMessagesScreen(), // Index 1: Hộp thư thật
       const SizedBox(), // Index 2: Chỗ cho FAB
       const PlaceholderScreen(title: "Đơn của tôi"), // Index 3
-      const PlaceholderScreen(title: "Cá nhân"), // Index 4
+      const TechProfileScreen(), // Index 4: Đã thay Placeholder bằng màn hình thật
     ];
   }
 
