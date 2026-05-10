@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:provider/provider.dart';
+import 'package:smart_elec/providers/user_provider.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 class ProfileScreen extends StatelessWidget {
   const ProfileScreen({super.key});
-
-  static const _secureStorage = FlutterSecureStorage();
 
   Future<void> _handleLogout(BuildContext context) async {
     // Hiện dialog xác nhận trước khi logout
@@ -39,8 +39,10 @@ class ProfileScreen extends StatelessWidget {
 
     if (confirmed != true) return;
 
-    // Xóa token khỏi secure storage
-    await _secureStorage.delete(key: 'jwt_token');
+    // Xóa token và nạp lại trạng thái qua UserProvider
+    if (context.mounted) {
+      await Provider.of<UserProvider>(context, listen: false).logout();
+    }
 
     if (!context.mounted) return;
 
@@ -50,6 +52,11 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final user = context.watch<UserProvider>().user;
+    final fullName = user?.fullName ?? "Người dùng SmartElec";
+    final email = user?.email ?? "";
+    final avatarUrl = user?.avatarUrl;
+
     return Scaffold(
       backgroundColor: const Color(0xffF8F9FA),
       appBar: AppBar(
@@ -69,21 +76,43 @@ class ProfileScreen extends StatelessWidget {
         padding: const EdgeInsets.all(24),
         child: Column(
           children: [
-            // Avatar placeholder
-            const CircleAvatar(
+            // Avatar
+            CircleAvatar(
               radius: 48,
-              backgroundColor: Color(0xff0B1B4D),
-              child: Icon(Icons.person, size: 52, color: Colors.white),
+              backgroundColor: const Color(0xff0B1B4D),
+              child: avatarUrl != null && avatarUrl.isNotEmpty
+                  ? ClipOval(
+                      child: CachedNetworkImage(
+                        imageUrl: avatarUrl,
+                        fit: BoxFit.cover,
+                        width: 96,
+                        height: 96,
+                        placeholder: (context, url) => const Center(
+                          child: CircularProgressIndicator(color: Colors.white),
+                        ),
+                        errorWidget: (context, url, error) =>
+                            const Icon(Icons.person, size: 52, color: Colors.white),
+                      ),
+                    )
+                  : const Icon(Icons.person, size: 52, color: Colors.white),
             ),
             const SizedBox(height: 16),
-            const Text(
-              'Người dùng SmartElec',
-              style: TextStyle(
+            Text(
+              fullName,
+              style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
                 color: Color(0xff0B1B4D),
               ),
             ),
+            if (email.isNotEmpty)
+              Text(
+                email,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: Colors.grey,
+                ),
+              ),
             const SizedBox(height: 48),
 
             // Nút Đăng xuất

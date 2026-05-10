@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'chat_screen.dart';
 import '../services/api_service.dart'; // Đã thay storage_service → api_service
 import '../models/repair_case.dart';
 import 'repair_detail_screen.dart';
 import 'repair_history_screen.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:jwt_decoder/jwt_decoder.dart';
 import 'package:provider/provider.dart';
 import '../providers/device_provider.dart';
-import '../services/notification_service.dart'; // Sẽ tạo file này sau
+import '../providers/user_provider.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -20,15 +19,12 @@ class HomeScreen extends StatefulWidget {
 
 class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<RepairCase> _recentRepairs = [];
-  String _fullName = "Bạn";
-  final _secureStorage = const FlutterSecureStorage();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     loadHistory();
-    _loadUserInfo();
     
     // Tải danh sách thiết bị để kiểm tra bảo trì
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -36,21 +32,6 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
-  Future<void> _loadUserInfo() async {
-    try {
-      final token = await _secureStorage.read(key: 'jwt_token');
-      if (token != null && !JwtDecoder.isExpired(token)) {
-        final decodedToken = JwtDecoder.decode(token);
-        if (mounted) {
-          setState(() {
-            _fullName = decodedToken['fullName'] ?? "Bạn";
-          });
-        }
-      }
-    } catch (e) {
-      debugPrint("Lỗi đọc token: $e");
-    }
-  }
 
   @override
   void dispose() {
@@ -76,13 +57,6 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _openChat() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => const ChatScreen()),
-    );
-    loadHistory();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -95,7 +69,7 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           child: Column(
             children: [
               const SizedBox(height: 10),
-              HeaderSection(fullName: _fullName),
+              const HeaderSection(),
               const SizedBox(height: 20),
               const MaintenanceAlertCard(),
               const SizedBox(height: 24),
@@ -136,11 +110,14 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 // BẠN DÁN CÁC WIDGET: HeaderSection, AiBanner, CategoryHorizontal, RecentRepairSection Ở ĐÂY NHƯ CŨ (Mình lược bớt để code không bị quá dài)
 
 class HeaderSection extends StatelessWidget {
-  final String fullName;
-  const HeaderSection({super.key, required this.fullName});
+  const HeaderSection({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final user = context.watch<UserProvider>().user;
+    final fullName = user?.fullName ?? "Bạn";
+    final avatarUrl = user?.avatarUrl;
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: Row(
@@ -153,7 +130,19 @@ class HeaderSection extends StatelessWidget {
               color: Colors.grey.shade300,
               border: Border.all(color: const Color(0xff0B1B4D), width: 2),
             ),
-            child: const Center(child: Icon(Icons.person, color: Colors.grey)),
+            child: avatarUrl != null && avatarUrl.isNotEmpty
+                ? ClipOval(
+                    child: CachedNetworkImage(
+                      imageUrl: avatarUrl,
+                      fit: BoxFit.cover,
+                      placeholder: (context, url) => const Center(
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      errorWidget: (context, url, error) =>
+                          const Icon(Icons.person, color: Colors.grey),
+                    ),
+                  )
+                : const Center(child: Icon(Icons.person, color: Colors.grey)),
           ),
           const SizedBox(width: 12),
           Expanded(

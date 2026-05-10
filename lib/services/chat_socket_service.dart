@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:socket_io_client/socket_io_client.dart' as IO;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:smart_elec/services/secure_storage_service.dart';
 
 class ChatSocketService {
   static final ChatSocketService _instance = ChatSocketService._internal();
@@ -10,7 +11,7 @@ class ChatSocketService {
   ChatSocketService._internal();
 
   IO.Socket? _socket;
-  final _secureStorage = const FlutterSecureStorage();
+  final _secureStorage = SecureStorageService();
 
   bool get isConnected => _socket?.connected ?? false;
 
@@ -48,7 +49,7 @@ class ChatSocketService {
       return;
     }
 
-    final token = await _secureStorage.read(key: 'jwt_token');
+    final token = await _secureStorage.getAccessToken();
     if (token == null) {
       debugPrint("❌ ChatSocketService: Không có token để kết nối Socket");
       _connectionStatusController.add('Lỗi xác thực');

@@ -7,6 +7,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'providers/device_provider.dart';
 import 'providers/job_provider.dart';
 import 'providers/chat_provider.dart';
+import 'providers/user_provider.dart';
 
 // Screens
 import 'Screens/splash.dart';
@@ -50,6 +51,7 @@ Future<void> main() async {
         ChangeNotifierProvider(create: (_) => DeviceProvider()),
         ChangeNotifierProvider(create: (_) => JobProvider()),
         ChangeNotifierProvider(create: (_) => ChatProvider()),
+        ChangeNotifierProvider(create: (_) => UserProvider()),
       ],
       child: const MyApp(),
     ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import '../providers/chat_provider.dart';
+import 'custom_loading_button.dart';
 
 class QuoteBottomSheet extends StatefulWidget {
   final int sessionId;
@@ -90,20 +91,13 @@ class _QuoteBottomSheetState extends State<QuoteBottomSheet> {
             const SizedBox(height: 16),
             _buildTextField(_timeController, "Thời gian thực hiện", "VD: 2 giờ", Icons.timer_outlined),
             const SizedBox(height: 30),
-            SizedBox(
-              width: double.infinity,
+            CustomLoadingButton(
+              text: "GỬI BÁO GIÁ NGAY",
+              isLoading: _isSending,
+              onPressed: _submit,
               height: 55,
-              child: ElevatedButton(
-                onPressed: _isSending ? null : _submit,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.blueAccent,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-                ),
-                child: _isSending 
-                  ? const CircularProgressIndicator(color: Colors.white)
-                  : const Text("GỬI BÁO GIÁ NGAY", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-              ),
+              borderRadius: 15,
+              gradientColors: [Colors.blueAccent, Colors.blue],
             ),
           ],
         ),
