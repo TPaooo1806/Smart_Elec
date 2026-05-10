@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/device_provider.dart';
 import '../models/device.dart';
+import '../Widgets/custom_loading_button.dart';
 
 // ─── Design Tokens ────────────────────────────────────────────────
 const _kBg = Color(0xFFF5F6FA);
@@ -273,35 +274,13 @@ class _AddDeviceScreenState extends State<AddDeviceScreen> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: SizedBox(
-            width: double.infinity,
+          child: CustomLoadingButton(
+            text: widget.device == null ? 'THÊM THIẾT BỊ' : 'LƯU THIẾT BỊ',
+            isLoading: _isSaving,
+            onPressed: _submitForm,
             height: 54,
-            child: ElevatedButton(
-              onPressed: _isSaving ? null : _submitForm,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: _kPrimary,
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: Colors.grey[300],
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              child: _isSaving
-                  ? const SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5),
-                    )
-                  : const Text(
-                      'LƯU THIẾT BỊ',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-            ),
+            borderRadius: 14,
+            gradientColors: [_kPrimary, _kPrimary.withOpacity(0.8)],
           ),
         ),
       ),

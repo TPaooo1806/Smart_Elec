@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/repair_case.dart'; // Đảm bảo đường dẫn import này đúng với cấu trúc của bạn
 
@@ -30,5 +31,24 @@ class StorageService {
     return historyStrings
         .map((jsonStr) => RepairCase.fromJson(jsonStr))
         .toList();
+  }
+
+  /// Hàm 3: Dọn dẹp Token cũ ở SharedPreferences (Migrate sang SecureStorage)
+  static Future<void> migrateOldToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    // Kiểm tra các key cũ mà bác có thể đã dùng (jwt_token, access_token, token...)
+    const legacyKeys = ['jwt_token', 'access_token', 'token'];
+    
+    bool foundLegacy = false;
+    for (String key in legacyKeys) {
+      if (prefs.containsKey(key)) {
+        await prefs.remove(key);
+        foundLegacy = true;
+      }
+    }
+
+    if (foundLegacy) {
+      debugPrint('🧹 [Migration] Đã dọn dẹp Token cũ từ SharedPreferences.');
+    }
   }
 }

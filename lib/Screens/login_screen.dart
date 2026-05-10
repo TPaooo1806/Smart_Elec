@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:provider/provider.dart';
+import 'package:smart_elec/services/secure_storage_service.dart';
+import 'package:smart_elec/providers/user_provider.dart';
 import '../services/api_service.dart';
+import '../services/chat_socket_service.dart';
+import '../Widgets/custom_loading_button.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -14,7 +18,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
   final _phoneController = TextEditingController();
   final _passController = TextEditingController();
-  final _secureStorage = const FlutterSecureStorage();
+  final _secureStorage = SecureStorageService();
   
   bool _isLoading = false;
   // Biến theo dõi xem user đang chọn đăng nhập bằng luồng nào
@@ -49,10 +53,23 @@ class _LoginScreenState extends State<LoginScreen> {
         }
 
         // Vượt qua kiểm tra -> Tiến hành lưu Token
-        await _secureStorage.write(
-          key: 'jwt_token', // Đổi tên key cho thống nhất với TechnicianService
-          value: result['access_token'],
-        );
+        await _secureStorage.saveAccessToken(result['access_token']);
+
+        // 🟢 [ADD-ON] Nạp Profile vào Provider ngay sau khi login
+        if (mounted) {
+          try {
+            await Provider.of<UserProvider>(context, listen: false).fetchProfile();
+            final user = Provider.of<UserProvider>(context, listen: false).user;
+            if (user == null) {
+              throw Exception("Không thể tải hồ sơ người dùng. Vui lòng kiểm tra kết nối mạng.");
+            }
+            // 🟢 Kết nối Socket ngay sau khi nạp profile thành công
+            ChatSocketService().connect(null);
+          } catch (e) {
+            await _secureStorage.clearAll(); // Xóa token vì chưa load được profile thành công
+            rethrow;
+          }
+        }
 
         // Cập nhật FCM
         try {
@@ -245,7 +262,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 40),
 
                         // 🚀 BUTTON ĐĂNG NHẬP
-                        _buildMainButton("ĐĂNG NHẬP HỆ THỐNG"),
+                        CustomLoadingButton(
+                          text: "ĐĂNG NHẬP HỆ THỐNG",
+                          isLoading: _isLoading,
+                          onPressed: _handleLogin,
+                        ),
 
                         const Spacer(),
                         TextButton(
@@ -309,43 +330,4 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _buildMainButton(String text) {
-    return Container(
-      width: double.infinity,
-      height: 60,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: const LinearGradient(
-          colors: [Color(0xFF3B82F6), Color(0xFF00F2FF)],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFF3B82F6).withOpacity(0.3),
-            blurRadius: 20,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: ElevatedButton(
-        onPressed: _isLoading ? null : _handleLogin,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.transparent,
-          shadowColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-        ),
-        child: _isLoading
-            ? const CircularProgressIndicator(color: Colors.white)
-            : Text(
-                text,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white,
-                  letterSpacing: 1.2,
-                ),
-              ),
-      ),
-    );
-  }
 }

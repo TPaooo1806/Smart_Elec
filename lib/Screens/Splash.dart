@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:provider/provider.dart';
+import 'package:smart_elec/services/secure_storage_service.dart';
+import 'package:smart_elec/services/storage_service.dart';
+import 'package:smart_elec/providers/user_provider.dart';
+import 'package:smart_elec/services/chat_socket_service.dart';
 import 'package:jwt_decoder/jwt_decoder.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -14,7 +18,7 @@ class _SplashScreenState extends State<SplashScreen> {
   double logoOpacity = 0;
   double logoScale = 0.8;
   bool glow = false;
-  final _storage = const FlutterSecureStorage();
+  final _secureStorage = SecureStorageService();
 
   @override
   void initState() {
@@ -41,13 +45,30 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _handleNavigation() async {
+    // 1. Dọn dẹp token cũ nếu có (Migration)
+    await StorageService.migrateOldToken();
+
     await Future.delayed(const Duration(seconds: 3));
     if (!mounted) return;
 
-    final token = await _storage.read(key: 'jwt_token');
+    // 2. Lấy token mới từ Secure Storage
+    final token = await _secureStorage.getAccessToken();
 
     if (token != null && !JwtDecoder.isExpired(token)) {
-      // Token hợp lệ -> Check role để vào đúng màn hình
+      // 3. Token hợp lệ -> Nạp Profile vào Provider trước khi vào Main
+      if (mounted) {
+        await Provider.of<UserProvider>(context, listen: false).fetchProfile();
+        final user = Provider.of<UserProvider>(context, listen: false).user;
+        if (user == null) {
+          // Lỗi mạng hoặc Token hết hạn đột xuất -> Về Login
+          if (mounted) Navigator.pushReplacementNamed(context, '/login');
+          return;
+        }
+        // 🟢 Kết nối Socket ngay sau khi nạp profile auto-login thành công
+        ChatSocketService().connect(null);
+      }
+
+      // 4. Check role để điều hướng
       Map<String, dynamic> decodedToken = JwtDecoder.decode(token);
       String role = decodedToken['role'] ?? 'USER';
 

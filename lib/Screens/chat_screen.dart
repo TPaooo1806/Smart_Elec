@@ -6,6 +6,7 @@ import '../models/diagnosis_state.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter/services.dart';
+import '../Widgets/custom_loading_button.dart';
 
 class ChatMessage {
   final String text;
@@ -415,6 +416,10 @@ class _ChatScreenState extends State<ChatScreen> {
       appBar: _buildAppBar(),
       body: Column(
         children: [
+          // 🔔 Banners & Context Cards (Fixed at top)
+          if (_isRedAlert && !_bannerDismissed) _buildRedAlertBanner(),
+          _buildContextCard(),
+
           Expanded(
             child: RefreshIndicator(
               color: Colors.blueAccent,
@@ -424,12 +429,10 @@ class _ChatScreenState extends State<ChatScreen> {
               },
               child: ListView(
                 controller: _scrollController,
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 physics:
                     const AlwaysScrollableScrollPhysics(), // Đảm bảo luôn cuộn được để pull-to-refresh
                 children: [
-                  if (_isRedAlert && !_bannerDismissed) _buildRedAlertBanner(),
-                  _buildContextCard(),
                   const SizedBox(height: 8),
                   if (_messages.isEmpty)
                     SizedBox(
@@ -508,7 +511,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Widget _buildRedAlertBanner() {
     return Container(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
       decoration: BoxDecoration(
         color: Colors.red.shade800,
         borderRadius: BorderRadius.circular(12),
@@ -686,36 +689,19 @@ class _ChatScreenState extends State<ChatScreen> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        ElevatedButton.icon(
-                          onPressed: _isBooking
-                              ? null
-                              : () => _handleBooking(msg.sessionId),
-                          icon: _isBooking
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.check_circle,
-                                  size: 18,
-                                  color: Colors.white,
-                                ),
-                          label: Text(
-                            _isBooking ? "Đang xử lý..." : "Đặt thợ ngay",
-                            style: const TextStyle(
+                        SizedBox(
+                          width: 160,
+                          child: CustomLoadingButton(
+                            text: "Đặt thợ ngay",
+                            isLoading: _isBooking,
+                            onPressed: () => _handleBooking(msg.sessionId),
+                            height: 45,
+                            borderRadius: 12,
+                            gradientColors: [Colors.green, Colors.green.shade700],
+                            textStyle: const TextStyle(
                               color: Colors.white,
                               fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.green,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
+                              fontSize: 14,
                             ),
                           ),
                         ),

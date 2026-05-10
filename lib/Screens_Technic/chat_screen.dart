@@ -2,15 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:jwt_decoder/jwt_decoder.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:provider/provider.dart';
+import 'package:smart_elec/providers/user_provider.dart';
+import 'package:smart_elec/services/secure_storage_service.dart';
 import 'dart:async';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/chat_message.dart';
 import '../services/chat_socket_service.dart';
 import '../services/api_service.dart';
-import '../services/notification_service.dart';
 import '../Widgets/quote_bottom_sheet.dart';
 
 class TechChatScreen extends StatefulWidget {
@@ -31,7 +31,7 @@ class _TechChatScreenState extends State<TechChatScreen> {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final Color primaryBlue = Colors.blueAccent;
-  final _secureStorage = const FlutterSecureStorage();
+  final _secureStorage = SecureStorageService();
   final ImagePicker _picker = ImagePicker();
 
   late ChatSocketService _socketService;
@@ -57,16 +57,12 @@ class _TechChatScreenState extends State<TechChatScreen> {
   }
 
   Future<void> _initChat() async {
-    try {
-      final token = await _secureStorage.read(key: 'jwt_token');
-      if (token != null) {
-        final decodedToken = JwtDecoder.decode(token);
-        setState(() {
-          currentUserId = int.tryParse(decodedToken['sub'].toString());
-        });
-      }
-    } catch (e) {
-      debugPrint("Lỗi giải mã token: $e");
+    // 1. Lấy userId từ Provider (đã được nạp ở Splash/Login)
+    final user = Provider.of<UserProvider>(context, listen: false).user;
+    if (user != null) {
+      setState(() {
+        currentUserId = user.id;
+      });
     }
 
     // 1. Lấy trạng thái ban đầu của phiên chat ngay lập tức từ Server
@@ -97,13 +93,17 @@ class _TechChatScreenState extends State<TechChatScreen> {
     _messageSubscription = _socketService.onNewMessage.listen((data) {
       if (mounted) {
         final newMessage = ChatMessage.fromJson(data);
-        final isFromMe = currentUserId != null && newMessage.senderId.toString() == currentUserId.toString();
+        final isFromMe =
+            currentUserId != null &&
+            newMessage.senderId.toString() == currentUserId.toString();
 
         setState(() {
           // Xóa tin tạm nếu có
           if (isFromMe) {
             final tempIndex = _messages.indexWhere(
-              (m) => m.id > 1000000 && m.content.trim() == newMessage.content.trim(),
+              (m) =>
+                  m.id > 1000000 &&
+                  m.content.trim() == newMessage.content.trim(),
             );
             if (tempIndex != -1) {
               _messages.removeAt(tempIndex);
@@ -113,7 +113,7 @@ class _TechChatScreenState extends State<TechChatScreen> {
           // Thêm tin thật nếu chưa có
           if (!_messages.any((m) => m.id == newMessage.id)) {
             _messages.insert(0, newMessage);
-            
+
             // TỰ ĐỘNG ĐÁNH DẤU ĐÃ ĐỌC KHI ĐANG TRONG TRANG CHAT
             if (!isFromMe) {
               ApiService().markAsRead(newMessage.id);
@@ -142,7 +142,8 @@ class _TechChatScreenState extends State<TechChatScreen> {
     });
 
     _statusSubscription = _socketService.onJobStatusChanged.listen((data) {
-      if (mounted && data['sessionId']?.toString() == widget.sessionId.toString()) {
+      if (mounted &&
+          data['sessionId']?.toString() == widget.sessionId.toString()) {
         setState(() => _sessionStatus = data['status']);
         if (data['status'] == 'CANCELLED') {
           _showCancelledDialog();
@@ -181,7 +182,11 @@ class _TechChatScreenState extends State<TechChatScreen> {
 
   void _scrollToBottom() {
     if (_scrollController.hasClients) {
-      _scrollController.animateTo(0.0, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+      _scrollController.animateTo(
+        0.0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOut,
+      );
     }
   }
 
@@ -191,13 +196,10 @@ class _TechChatScreenState extends State<TechChatScreen> {
 
     // Đảm bảo có currentUserId trước khi gửi
     if (currentUserId == null) {
-      try {
-        final token = await _secureStorage.read(key: 'jwt_token');
-        if (token != null) {
-          final decodedToken = JwtDecoder.decode(token);
-          currentUserId = int.tryParse(decodedToken['sub'].toString());
-        }
-      } catch (e) {}
+      final user = Provider.of<UserProvider>(context, listen: false).user;
+      if (user != null) {
+        currentUserId = user.id;
+      }
     }
 
     _textController.clear();
@@ -241,9 +243,13 @@ class _TechChatScreenState extends State<TechChatScreen> {
                   : ListView.builder(
                       controller: _scrollController,
                       reverse: true,
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
                       itemCount: _messages.length,
-                      itemBuilder: (context, index) => _buildMessageBubble(_messages[index]),
+                      itemBuilder: (context, index) =>
+                          _buildMessageBubble(_messages[index]),
                     ),
             ),
             if (_isUploadingMedia)
@@ -312,7 +318,11 @@ class _TechChatScreenState extends State<TechChatScreen> {
       ),
       child: Text(
         label,
-        style: TextStyle(color: color, fontSize: 10, fontWeight: FontWeight.bold),
+        style: TextStyle(
+          color: color,
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+        ),
       ),
     );
   }
@@ -326,8 +336,12 @@ class _TechChatScreenState extends State<TechChatScreen> {
         children: [
           CircleAvatar(
             radius: 18,
-            backgroundImage: widget.receiver.avatarUrl != null ? NetworkImage(widget.receiver.avatarUrl!) : null,
-            child: widget.receiver.avatarUrl == null ? const Icon(Icons.person) : null,
+            backgroundImage: widget.receiver.avatarUrl != null
+                ? NetworkImage(widget.receiver.avatarUrl!)
+                : null,
+            child: widget.receiver.avatarUrl == null
+                ? const Icon(Icons.person)
+                : null,
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -336,19 +350,37 @@ class _TechChatScreenState extends State<TechChatScreen> {
               children: [
                 Row(
                   children: [
-                    Text(widget.receiver.fullName, style: const TextStyle(color: Colors.black87, fontSize: 16, fontWeight: FontWeight.bold)),
+                    Text(
+                      widget.receiver.fullName,
+                      style: const TextStyle(
+                        color: Colors.black87,
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
                     const SizedBox(width: 8),
                     if (_isProcessing)
                       const SizedBox(
                         width: 12,
                         height: 12,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.blue),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.blue,
+                        ),
                       )
                     else
                       _buildStatusBadge(),
                   ],
                 ),
-                Text(_connectionStatus, style: TextStyle(color: _connectionStatus == 'Đã kết nối' ? Colors.green : Colors.grey, fontSize: 12)),
+                Text(
+                  _connectionStatus,
+                  style: TextStyle(
+                    color: _connectionStatus == 'Đã kết nối'
+                        ? Colors.green
+                        : Colors.grey,
+                    fontSize: 12,
+                  ),
+                ),
               ],
             ),
           ),
@@ -375,7 +407,10 @@ class _TechChatScreenState extends State<TechChatScreen> {
                 if (mounted) {
                   setState(() => _isProcessing = false);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text("❌ Lỗi mạng: $e"), backgroundColor: Colors.red),
+                    SnackBar(
+                      content: Text("❌ Lỗi mạng: $e"),
+                      backgroundColor: Colors.red,
+                    ),
                   );
                 }
               }
@@ -394,7 +429,10 @@ class _TechChatScreenState extends State<TechChatScreen> {
                 if (mounted) {
                   setState(() => _isProcessing = false);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text("❌ Lỗi mạng: $e"), backgroundColor: Colors.red),
+                    SnackBar(
+                      content: Text("❌ Lỗi mạng: $e"),
+                      backgroundColor: Colors.red,
+                    ),
                   );
                 }
               }
@@ -448,14 +486,19 @@ class _TechChatScreenState extends State<TechChatScreen> {
                   ],
                 ),
               ),
-            if (_sessionStatus == 'MATCHED' || _sessionStatus == 'EN_ROUTE' || _sessionStatus == 'IN_PROGRESS')
+            if (_sessionStatus == 'MATCHED' ||
+                _sessionStatus == 'EN_ROUTE' ||
+                _sessionStatus == 'IN_PROGRESS')
               const PopupMenuItem(
                 value: 'cancel',
                 child: Row(
                   children: [
                     Icon(Icons.cancel_outlined, color: Colors.red, size: 20),
                     SizedBox(width: 8),
-                    Text('Hủy đơn hàng (Từ bỏ)', style: TextStyle(color: Colors.red)),
+                    Text(
+                      'Hủy đơn hàng (Từ bỏ)',
+                      style: TextStyle(color: Colors.red),
+                    ),
                   ],
                 ),
               ),
@@ -480,8 +523,13 @@ class _TechChatScreenState extends State<TechChatScreen> {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Text("🛑 ĐƠN HÀNG ĐÃ BỊ HỦY", style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-        content: const Text("Khách hàng đã hủy đơn hàng này. Vui lòng không di chuyển đến vị trí khách hàng nữa."),
+        title: const Text(
+          "🛑 ĐƠN HÀNG ĐÃ BỊ HỦY",
+          style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+        ),
+        content: const Text(
+          "Khách hàng đã hủy đơn hàng này. Vui lòng không di chuyển đến vị trí khách hàng nữa.",
+        ),
         actions: [
           ElevatedButton(
             onPressed: () {
@@ -500,9 +548,14 @@ class _TechChatScreenState extends State<TechChatScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text("Xác nhận hoàn thành"),
-        content: const Text("Bạn đã hoàn thành công việc và muốn kết thúc đơn hàng này chứ?"),
+        content: const Text(
+          "Bạn đã hoàn thành công việc và muốn kết thúc đơn hàng này chứ?",
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Hủy")),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Hủy"),
+          ),
           ElevatedButton(
             onPressed: () async {
               if (_isProcessing) return;
@@ -513,7 +566,10 @@ class _TechChatScreenState extends State<TechChatScreen> {
                 if (mounted) {
                   setState(() => _isProcessing = false);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text("🎉 Đã xác nhận hoàn thành đơn hàng!"), backgroundColor: Colors.green),
+                    const SnackBar(
+                      content: Text("🎉 Đã xác nhận hoàn thành đơn hàng!"),
+                      backgroundColor: Colors.green,
+                    ),
                   );
                   Navigator.pop(context); // Quay về danh sách đơn
                 }
@@ -521,13 +577,19 @@ class _TechChatScreenState extends State<TechChatScreen> {
                 if (mounted) {
                   setState(() => _isProcessing = false);
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text("❌ Lỗi mạng: $e"), backgroundColor: Colors.red),
+                    SnackBar(
+                      content: Text("❌ Lỗi mạng: $e"),
+                      backgroundColor: Colors.red,
+                    ),
                   );
                 }
               }
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-            child: const Text("Xác nhận", style: TextStyle(color: Colors.white)),
+            child: const Text(
+              "Xác nhận",
+              style: TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -541,13 +603,21 @@ class _TechChatScreenState extends State<TechChatScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text("Xác nhận hủy đơn"),
-        content: const Text("Bạn có chắc chắn muốn hủy (từ bỏ) đơn hàng này không? Đơn sẽ được chuyển lại cho thợ khác."),
+        content: const Text(
+          "Bạn có chắc chắn muốn hủy (từ bỏ) đơn hàng này không? Đơn sẽ được chuyển lại cho thợ khác.",
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text("Quay lại")),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text("Quay lại"),
+          ),
           ElevatedButton(
             onPressed: () => Navigator.pop(context, true),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text("Xác nhận hủy", style: TextStyle(color: Colors.white)),
+            child: const Text(
+              "Xác nhận hủy",
+              style: TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -560,7 +630,10 @@ class _TechChatScreenState extends State<TechChatScreen> {
         if (mounted) {
           setState(() => _isProcessing = false);
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("✅ Đã hủy đơn hàng thành công."), backgroundColor: Colors.green),
+            const SnackBar(
+              content: Text("✅ Đã hủy đơn hàng thành công."),
+              backgroundColor: Colors.green,
+            ),
           );
           Navigator.pop(context);
         }
@@ -568,23 +641,29 @@ class _TechChatScreenState extends State<TechChatScreen> {
         if (mounted) {
           setState(() => _isProcessing = false);
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text("❌ Lỗi mạng khi hủy đơn: $e"), backgroundColor: Colors.red),
+            SnackBar(
+              content: Text("❌ Lỗi mạng khi hủy đơn: $e"),
+              backgroundColor: Colors.red,
+            ),
           );
         }
       }
     }
   }
 
-
   Widget _buildMessageBubble(ChatMessage message) {
     final isMe = message.senderId == currentUserId;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Column(
-        crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        crossAxisAlignment: isMe
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
+            mainAxisAlignment: isMe
+                ? MainAxisAlignment.end
+                : MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               if (!isMe)
@@ -598,17 +677,28 @@ class _TechChatScreenState extends State<TechChatScreen> {
                         : null,
                     child: message.sender?.avatarUrl == null
                         ? Text(
-                            (message.sender?.fullName ?? widget.receiver.fullName).substring(0, 1).toUpperCase(),
-                            style: TextStyle(color: primaryBlue, fontSize: 10, fontWeight: FontWeight.bold),
+                            (message.sender?.fullName ??
+                                    widget.receiver.fullName)
+                                .substring(0, 1)
+                                .toUpperCase(),
+                            style: TextStyle(
+                              color: primaryBlue,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
                           )
                         : null,
                   ),
                 ),
               Flexible(
                 child: Container(
-                  padding: message.type == MessageType.TEXT ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10) : EdgeInsets.zero,
+                  padding: message.type == MessageType.TEXT
+                      ? const EdgeInsets.symmetric(horizontal: 16, vertical: 10)
+                      : EdgeInsets.zero,
                   decoration: BoxDecoration(
-                    color: message.type == MessageType.TEXT ? (isMe ? primaryBlue : Colors.grey[100]) : Colors.transparent,
+                    color: message.type == MessageType.TEXT
+                        ? (isMe ? primaryBlue : Colors.grey[100])
+                        : Colors.transparent,
                     borderRadius: BorderRadius.circular(15),
                   ),
                   child: _buildMessageContent(message, isMe),
@@ -618,7 +708,10 @@ class _TechChatScreenState extends State<TechChatScreen> {
           ),
           Padding(
             padding: const EdgeInsets.only(top: 4, left: 4, right: 4),
-            child: Text(DateFormat('HH:mm').format(message.createdAt.toLocal()), style: const TextStyle(fontSize: 10, color: Colors.grey)),
+            child: Text(
+              DateFormat('HH:mm').format(message.createdAt.toLocal()),
+              style: const TextStyle(fontSize: 10, color: Colors.grey),
+            ),
           ),
         ],
       ),
@@ -628,11 +721,21 @@ class _TechChatScreenState extends State<TechChatScreen> {
   Widget _buildMessageContent(ChatMessage message, bool isMe) {
     switch (message.type) {
       case MessageType.TEXT:
-        return Text(message.content, style: TextStyle(color: isMe ? Colors.white : Colors.black87, fontSize: 15));
+        return Text(
+          message.content,
+          style: TextStyle(
+            color: isMe ? Colors.white : Colors.black87,
+            fontSize: 15,
+          ),
+        );
       case MessageType.IMAGE:
         return ClipRRect(
           borderRadius: BorderRadius.circular(12),
-          child: CachedNetworkImage(imageUrl: message.content, width: 220, placeholder: (context, url) => const CircularProgressIndicator()),
+          child: CachedNetworkImage(
+            imageUrl: message.content,
+            width: 220,
+            placeholder: (context, url) => const CircularProgressIndicator(),
+          ),
         );
       case MessageType.VIDEO:
         return GestureDetector(
@@ -675,22 +778,69 @@ class _TechChatScreenState extends State<TechChatScreen> {
     return Container(
       width: 250,
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(15), border: Border.all(color: Colors.blueAccent.withOpacity(0.5))),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: Colors.blueAccent.withOpacity(0.5)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(children: const [Icon(Icons.receipt_long, color: Colors.blueAccent), SizedBox(width: 8), Text('BÁO GIÁ', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blueAccent))]),
+          Row(
+            children: const [
+              Icon(Icons.receipt_long, color: Colors.blueAccent),
+              SizedBox(width: 8),
+              Text(
+                'BÁO GIÁ',
+                style: TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.blueAccent,
+                ),
+              ),
+            ],
+          ),
           const Divider(),
-          Text(metadata['title'] ?? 'Dịch vụ', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+          Text(
+            metadata['title'] ?? 'Dịch vụ',
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+          ),
           const SizedBox(height: 4),
-          Text(currencyFormat.format(metadata['amount'] ?? 0), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.red)),
+          Text(
+            currencyFormat.format(metadata['amount'] ?? 0),
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: Colors.red,
+            ),
+          ),
           const SizedBox(height: 8),
-          if (status == 'ACCEPTED') 
-            const Center(child: Text("✅ Đã chấp nhận", style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold)))
+          if (status == 'ACCEPTED')
+            const Center(
+              child: Text(
+                "✅ Đã chấp nhận",
+                style: TextStyle(
+                  color: Colors.green,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            )
           else if (status == 'REJECTED')
-            const Center(child: Text("❌ Bị từ chối", style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)))
+            const Center(
+              child: Text(
+                "❌ Bị từ chối",
+                style: TextStyle(
+                  color: Colors.red,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            )
           else
-            const Center(child: Text("⏳ Đang chờ duyệt...", style: TextStyle(color: Colors.orange, fontSize: 12))),
+            const Center(
+              child: Text(
+                "⏳ Đang chờ duyệt...",
+                style: TextStyle(color: Colors.orange, fontSize: 12),
+              ),
+            ),
         ],
       ),
     );
@@ -699,7 +849,16 @@ class _TechChatScreenState extends State<TechChatScreen> {
   Widget _buildBottomInput() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      decoration: BoxDecoration(color: Colors.white, boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 5, offset: const Offset(0, -2))]),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 5,
+            offset: const Offset(0, -2),
+          ),
+        ],
+      ),
       child: Row(
         children: [
           IconButton(
@@ -713,13 +872,22 @@ class _TechChatScreenState extends State<TechChatScreen> {
                 hintText: "Nhập tin nhắn...",
                 filled: true,
                 fillColor: Colors.grey[100],
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(25), borderSide: BorderSide.none),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(25),
+                  borderSide: BorderSide.none,
+                ),
               ),
               onSubmitted: (_) => _handleSendText(),
             ),
           ),
-          IconButton(icon: Icon(Icons.send, color: primaryBlue), onPressed: _handleSendText),
+          IconButton(
+            icon: Icon(Icons.send, color: primaryBlue),
+            onPressed: _handleSendText,
+          ),
         ],
       ),
     );
@@ -728,13 +896,30 @@ class _TechChatScreenState extends State<TechChatScreen> {
   void _showAttachmentMenu() {
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (context) => SafeArea(
         child: Wrap(
           children: [
-            ListTile(leading: const Icon(Icons.camera_alt, color: Colors.blue), title: const Text("Chụp ảnh"), onTap: () => _handlePickImage(ImageSource.camera)),
-            ListTile(leading: const Icon(Icons.photo, color: Colors.green), title: const Text("Thư viện ảnh"), onTap: () => _handlePickImage(ImageSource.gallery)),
-            ListTile(leading: const Icon(Icons.description, color: Colors.orange), title: const Text("Gửi Báo Giá"), onTap: () { Navigator.pop(context); _showQuoteForm(); }),
+            ListTile(
+              leading: const Icon(Icons.camera_alt, color: Colors.blue),
+              title: const Text("Chụp ảnh"),
+              onTap: () => _handlePickImage(ImageSource.camera),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo, color: Colors.green),
+              title: const Text("Thư viện ảnh"),
+              onTap: () => _handlePickImage(ImageSource.gallery),
+            ),
+            ListTile(
+              leading: const Icon(Icons.description, color: Colors.orange),
+              title: const Text("Gửi Báo Giá"),
+              onTap: () {
+                Navigator.pop(context);
+                _showQuoteForm();
+              },
+            ),
             const SizedBox(height: 20),
           ],
         ),
@@ -744,12 +929,19 @@ class _TechChatScreenState extends State<TechChatScreen> {
 
   Future<void> _handlePickImage(ImageSource source) async {
     Navigator.pop(context);
-    final XFile? file = await _picker.pickImage(source: source, imageQuality: 70);
+    final XFile? file = await _picker.pickImage(
+      source: source,
+      imageQuality: 70,
+    );
     if (file != null) {
       if (mounted) setState(() => _isUploadingMedia = true);
       try {
-        final response = await ApiService.uploadChatImage(widget.sessionId, file.path, file.name);
-        
+        final response = await ApiService.uploadChatImage(
+          widget.sessionId,
+          file.path,
+          file.name,
+        );
+
         if (response['data'] != null && mounted) {
           final newMessage = ChatMessage.fromJson(response['data']);
           setState(() {

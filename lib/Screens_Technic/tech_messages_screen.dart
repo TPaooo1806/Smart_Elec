@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:jwt_decoder/jwt_decoder.dart';
+import 'package:provider/provider.dart';
+import 'package:smart_elec/providers/user_provider.dart';
 import '../providers/chat_provider.dart';
 import '../models/chat_message.dart' as model;
 import 'chat_screen.dart';
@@ -33,17 +33,11 @@ class _TechMessagesScreenState extends State<TechMessagesScreen> {
   }
 
   Future<void> _initData() async {
-    try {
-      const storage = FlutterSecureStorage();
-      final token = await storage.read(key: 'jwt_token');
-      if (token != null && !JwtDecoder.isExpired(token)) {
-        final decoded = JwtDecoder.decode(token);
-        setState(() {
-          currentUserId = int.tryParse(decoded['sub'].toString());
-        });
-      }
-    } catch (e) {
-      debugPrint('❌ Lỗi initData: $e');
+    final user = Provider.of<UserProvider>(context, listen: false).user;
+    if (user != null) {
+      setState(() {
+        currentUserId = user.id;
+      });
     }
     await _fetchSessions();
     _initSocket();
