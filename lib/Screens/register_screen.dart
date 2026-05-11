@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../Widgets/custom_loading_button.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -193,7 +194,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 ),
 
                 const SizedBox(height: 40),
-                _buildMainButton("ĐĂNG KÝ TÀI KHOẢN"),
+                CustomLoadingButton(
+                  text: "ĐĂNG KÝ TÀI KHOẢN",
+                  isLoading: _isLoading,
+                  onPressed: _handleRegister,
+                  gradientColors: [electricBlue, const Color(0xFF0052D4)],
+                ),
                 const SizedBox(height: 40),
               ],
             ),
@@ -321,44 +327,4 @@ class _RegisterScreenState extends State<RegisterScreen> {
     );
   }
 
-  Widget _buildMainButton(String text) {
-    return Container(
-      width: double.infinity,
-      height: 60,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: LinearGradient(
-          colors: [electricBlue, const Color(0xFF0052D4)],
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: electricBlue.withOpacity(0.4),
-            blurRadius: 15,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: ElevatedButton(
-        onPressed: _isLoading ? null : _handleRegister,
-        style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.transparent,
-          shadowColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-        ),
-        child: _isLoading
-            ? const CircularProgressIndicator(color: Colors.white)
-            : Text(
-                text,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white,
-                  letterSpacing: 1,
-                ),
-              ),
-      ),
-    );
-  }
 }

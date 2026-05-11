@@ -3,8 +3,9 @@ import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
-import 'package:jwt_decoder/jwt_decoder.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:provider/provider.dart';
+import 'package:smart_elec/providers/user_provider.dart';
+import 'package:smart_elec/services/secure_storage_service.dart';
 import 'dart:async';
 
 import 'package:url_launcher/url_launcher.dart';
@@ -33,7 +34,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
   final TextEditingController _textController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final Color primaryOrange = Colors.orange[800]!;
-  final _secureStorage = const FlutterSecureStorage();
+  final _secureStorage = SecureStorageService();
   final ImagePicker _picker = ImagePicker();
 
   late ChatSocketService _socketService;
@@ -63,20 +64,14 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
   }
 
   Future<void> _initChat() async {
-    // 1. Lấy userId từ JWT token
-    try {
-      final token = await _secureStorage.read(key: 'jwt_token');
-      if (token != null && !JwtDecoder.isExpired(token)) {
-        final decodedToken = JwtDecoder.decode(token);
-        setState(() {
-          // Ép kiểu sang int an toàn từ sub (có thể là String hoặc int)
-          currentUserId = int.tryParse(decodedToken['sub'].toString());
-        });
-      } else {
-        debugPrint("Token hết hạn hoặc không tồn tại.");
-      }
-    } catch (e) {
-      debugPrint("Lỗi giải mã token: $e");
+    // 1. Lấy userId từ Provider
+    final user = Provider.of<UserProvider>(context, listen: false).user;
+    if (user != null) {
+      setState(() {
+        currentUserId = user.id;
+      });
+    } else {
+      debugPrint("❌ CRITICAL: Không xác định được currentUserId từ Provider!");
     }
 
     // Nếu không parse được, log lỗi rõ ràng (Không gán default để tránh lỗi UI)
@@ -412,14 +407,9 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
 
     // Đảm bảo có currentUserId trước khi gửi để tránh lỗi duplicate
     if (currentUserId == null) {
-      try {
-        final token = await _secureStorage.read(key: 'jwt_token');
-        if (token != null) {
-          final decodedToken = JwtDecoder.decode(token);
-          currentUserId = int.tryParse(decodedToken['sub'].toString());
-        }
-      } catch (e) {
-        debugPrint("Lỗi nạp nhanh currentUserId: $e");
+      final user = Provider.of<UserProvider>(context, listen: false).user;
+      if (user != null) {
+        currentUserId = user.id;
       }
     }
 

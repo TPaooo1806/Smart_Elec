@@ -1,62 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import '../services/api_service.dart';
-import '../models/user.dart';
+import 'package:provider/provider.dart';
+import 'package:smart_elec/providers/user_provider.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
-  @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
-}
-
-class _ProfileScreenState extends State<ProfileScreen> {
-  final _secureStorage = const FlutterSecureStorage();
-  UserModel? _user;
-  bool _isLoading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _fetchUserData();
-  }
-
-  Future<void> _fetchUserData() async {
-    try {
-      final data = await ApiService.getProfile();
-      setState(() {
-        _user = UserModel.fromJson(data);
-        _isLoading = false;
-      });
-    } catch (e) {
-      debugPrint("Lỗi load profile: $e");
-      setState(() => _isLoading = false);
-    }
-  }
-
-  Future<void> _updateProfile(Map<String, dynamic> updateData) async {
-    setState(() => _isLoading = true);
-    try {
-      await ApiService.updateProfile(updateData);
-      await _fetchUserData();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Cập nhật thành công!"), backgroundColor: Colors.green),
-      );
-    } catch (e) {
-      setState(() => _isLoading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Lỗi cập nhật dữ liệu"), backgroundColor: Colors.red),
-      );
-    }
-  }
-
-  void _showEditDialog() {
-    final nameController = TextEditingController(text: _user?.fullName);
-    final emailController = TextEditingController(text: _user?.email);
-    final addressController = TextEditingController(text: _user?.address);
-
-    showModalBottomSheet(
+  Future<void> _handleLogout(BuildContext context) async {
+    // Hiện dialog xác nhận trước khi logout
+    final confirmed = await showDialog<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -107,21 +59,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _buildTextField(TextEditingController controller, String label, IconData icon) {
-    return TextField(
-      controller: controller,
-      decoration: InputDecoration(
-        labelText: label,
-        prefixIcon: Icon(icon, color: Colors.blue),
-        filled: true,
-        fillColor: const Color(0xFFF8FAFC),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide.none),
-      ),
-    );
+    if (confirmed != true) return;
+
+    // Xóa token và nạp lại trạng thái qua UserProvider
+    if (context.mounted) {
+      await Provider.of<UserProvider>(context, listen: false).logout();
+    }
+
+    if (!context.mounted) return;
+
+    // Điều hướng về màn hình Login, xóa toàn bộ navigation stack
+    Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
   }
 
   @override
   Widget build(BuildContext context) {
+    final user = context.watch<UserProvider>().user;
+    final fullName = user?.fullName ?? "Người dùng SmartElec";
+    final email = user?.email ?? "";
+    final avatarUrl = user?.avatarUrl;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
@@ -133,23 +90,62 @@ class _ProfileScreenState extends State<ProfileScreen> {
           IconButton(icon: const Icon(Icons.edit_square, color: Color(0xFF3B82F6)), onPressed: _showEditDialog),
         ],
       ),
-      body: _isLoading 
-        ? const Center(child: CircularProgressIndicator())
-        : SingleChildScrollView(
-            child: Column(
-              children: [
-                _buildHeader(),
-                Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    children: [
-                      _buildInfoCard(),
-                      const SizedBox(height: 25),
-                      _buildMenuTile(Icons.history_edu_rounded, "Lịch sử sửa chữa", Colors.green),
-                      _buildMenuTile(Icons.lock_reset_rounded, "Đổi mật khẩu", Colors.orange),
-                      const SizedBox(height: 35),
-                      _buildLogoutButton(),
-                    ],
+      body: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          children: [
+            // Avatar
+            CircleAvatar(
+              radius: 48,
+              backgroundColor: const Color(0xff0B1B4D),
+              child: avatarUrl != null && avatarUrl.isNotEmpty
+                  ? ClipOval(
+                      child: CachedNetworkImage(
+                        imageUrl: avatarUrl,
+                        fit: BoxFit.cover,
+                        width: 96,
+                        height: 96,
+                        placeholder: (context, url) => const Center(
+                          child: CircularProgressIndicator(color: Colors.white),
+                        ),
+                        errorWidget: (context, url, error) =>
+                            const Icon(Icons.person, size: 52, color: Colors.white),
+                      ),
+                    )
+                  : const Icon(Icons.person, size: 52, color: Colors.white),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              fullName,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                color: Color(0xff0B1B4D),
+              ),
+            ),
+            if (email.isNotEmpty)
+              Text(
+                email,
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: Colors.grey,
+                ),
+              ),
+            const SizedBox(height: 48),
+
+            // Nút Đăng xuất
+            SizedBox(
+              width: double.infinity,
+              height: 52,
+              child: OutlinedButton.icon(
+                onPressed: () => _handleLogout(context),
+                icon: const Icon(Icons.logout, color: Colors.redAccent),
+                label: const Text(
+                  'Đăng xuất',
+                  style: TextStyle(
+                    color: Colors.redAccent,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
               ],

@@ -1,8 +1,12 @@
 import 'dart:convert';
+import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:smart_elec/main.dart';
+import 'package:smart_elec/services/secure_storage_service.dart';
 import 'package:http/http.dart' as http;
+import 'package:provider/provider.dart';
+import 'package:smart_elec/providers/user_provider.dart';
 import 'package:smart_elec/models/device.dart';
 import '../models/repair_case.dart';
 import '../models/chat_session.dart';
@@ -12,7 +16,7 @@ class ApiService {
   static String get baseUrl => dotenv.env['API_URL'] ?? 'http://127.0.0.1:3000';
   static const _storage = FlutterSecureStorage();
   // Instance dùng chung trong class, không cần khởi tạo lại mỗi lần gọi
-  static const _secureStorage = FlutterSecureStorage();
+  static final _secureStorage = SecureStorageService();
 
   // ─────────────────────────────────────────────────────────────────
   // PRIVATE HELPER: Lấy access_token từ Secure Storage và trả về
@@ -20,10 +24,10 @@ class ApiService {
   // ─────────────────────────────────────────────────────────────────
   static Future<void> bookTechnician(int sessionId) async {
     final headers = await _getHeaders();
-    final response = await http.post(
+    final response = _handleResponse(await http.post(
       Uri.parse('$baseUrl/chats/$sessionId/book'),
       headers: headers,
-    );
+    ));
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('Không thể tạo đơn đặt thợ. Vui lòng thử lại.');
     }
@@ -47,11 +51,53 @@ class ApiService {
   }
 
   static Future<Map<String, String>> _getHeaders() async {
-    final token = await _secureStorage.read(key: 'jwt_token');
+    final token = await _secureStorage.getAccessToken();
     return {
       'Content-Type': 'application/json',
       if (token != null) 'Authorization': 'Bearer $token',
     };
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // RESPONSE HANDLER: Bắt lỗi 401 (Hết hạn token) để logout cưỡng bức
+  // ─────────────────────────────────────────────────────────────────
+  static http.Response _handleResponse(http.Response response) {
+    if (response.statusCode == 401) {
+      debugPrint("🚨 [401] Token hết hạn! Đang đăng xuất...");
+      _forceLogout();
+    }
+    return response;
+  }
+
+  static Future<void> _forceLogout() async {
+    final context = navigatorKey.currentContext;
+
+    // 1. Xóa sạch Secure Storage
+    await _secureStorage.clearAll();
+
+    if (context != null) {
+      // 2. Xóa sạch dữ liệu trong UserProvider (nếu có thể lấy được Provider)
+      try {
+        // Dùng Provider.of với listen: false để reset state
+        Provider.of<UserProvider>(context, listen: false).logout();
+      } catch (e) {
+        debugPrint("🚨 [ApiService] Không thể reset UserProvider: $e");
+      }
+
+      // 3. Hiển thị thông báo ngay lập tức
+      ScaffoldMessenger.of(context).clearSnackBars();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("⚠️ Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại!"),
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+          duration: Duration(seconds: 4),
+        ),
+      );
+    }
+
+    // 4. Điều hướng về Login và xóa sạch các màn hình cũ trong stack
+    navigatorKey.currentState?.pushNamedAndRemoveUntil('/login', (route) => false);
   }
 
   // ─────────────────────────────────────────────────────────────────
@@ -119,14 +165,14 @@ class ApiService {
   /// Ném [Exception] nếu server trả về lỗi (status code != 2xx).
   static Future<void> saveHistory(RepairCase repairCase) async {
     final headers = await _getHeaders();
-    final response = await http.post(
+    final response = _handleResponse(await http.post(
       Uri.parse('$baseUrl/chats/save'),
       headers: headers,
       body: jsonEncode({
         'title': repairCase.title, // Flutter title → Prisma deviceType
         'summary': repairCase.summary, // Flutter summary → Prisma aiSummary
       }),
-    );
+    ));
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       // Cố gắng đọc message lỗi từ server để log/debug
@@ -151,10 +197,10 @@ class ApiService {
   /// sang model [RepairCase] của Flutter (title, summary, id: String).
   static Future<List<RepairCase>> getHistory() async {
     final headers = await _getHeaders();
-    final response = await http.get(
+    final response = _handleResponse(await http.get(
       Uri.parse('$baseUrl/chats/history'),
       headers: headers,
-    );
+    ));
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       String serverMessage = 'Không thể tải lịch sử chẩn đoán.';
@@ -189,10 +235,10 @@ class ApiService {
   /// Lấy danh sách các phiên chat (Hộp thư)
   static Future<List<ChatSession>> getChatSessions() async {
     final headers = await _getHeaders();
-    final response = await http.get(
+    final response = _handleResponse(await http.get(
       Uri.parse('$baseUrl/chats'),
       headers: headers,
-    );
+    ));
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('Không thể tải danh sách phiên chat.');
@@ -205,10 +251,10 @@ class ApiService {
   /// Lấy thông tin chi tiết một phiên chat (bao gồm status)
   static Future<ChatSession> getSessionById(int sessionId) async {
     final headers = await _getHeaders();
-    final response = await http.get(
+    final response = _handleResponse(await http.get(
       Uri.parse('$baseUrl/chats/$sessionId'),
       headers: headers,
-    );
+    ));
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('Không thể lấy thông tin phiên chat.');
@@ -220,10 +266,10 @@ class ApiService {
   /// Lấy lịch sử tin nhắn của một phiên chat cụ thể
   static Future<List<dynamic>> getChatMessages(int sessionId) async {
     final headers = await _getHeaders();
-    final response = await http.get(
+    final response = _handleResponse(await http.get(
       Uri.parse('$baseUrl/chats/$sessionId/messages'),
       headers: headers,
-    );
+    ));
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('Không thể tải tin nhắn.');
@@ -246,7 +292,7 @@ class ApiService {
     String filePath,
     String fileName,
   ) async {
-    final token = await _secureStorage.read(key: 'jwt_token');
+    final token = await _secureStorage.getAccessToken();
 
     var request = http.MultipartRequest(
       'POST',
@@ -379,10 +425,10 @@ class ApiService {
 
   static Future<List<Device>> getDevices() async {
     final headers = await _getHeaders();
-    final response = await http.get(
+    final response = _handleResponse(await http.get(
       Uri.parse('$baseUrl/devices'),
       headers: headers,
-    );
+    ));
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('Không thể tải danh sách thiết bị');
@@ -464,16 +510,14 @@ class ApiService {
   }
 
   /// Lấy thông tin cá nhân của user đang đăng nhập
- static Future<Map<String, dynamic>> getProfile() async {
-  final String? token = await const FlutterSecureStorage().read(key: 'jwt_token');
-  
-  final response = await http.get(
-    Uri.parse('$baseUrl/auth/profile'), // Thay đổi endpoint tùy theo NestJS của bạn
-    headers: {
-      'Authorization': 'Bearer $token',
-      'Content-Type': 'application/json',
-    },
-  );
+  static Future<Map<String, dynamic>> getProfile() async {
+    final headers = await _getHeaders();
+    final response = _handleResponse(await http.get(
+      Uri.parse(
+        '$baseUrl/auth/profile',
+      ), // Giả định endpoint profile nằm ở /auth/profile
+      headers: headers,
+    ));
 
   if (response.statusCode == 200) {
     return jsonDecode(response.body);
