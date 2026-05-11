@@ -94,70 +94,72 @@ class CustomBottomNav extends StatelessWidget {
     required this.onTap,
   });
 
-  @override
+ @override
   Widget build(BuildContext context) {
     return BottomAppBar(
       color: Colors.white,
-      height: 70,
+      height: 80, // Tăng nhẹ lên 80 để Icon 28px của bạn có chỗ "thở"
+      padding: EdgeInsets.zero, // Quan trọng: Triệt tiêu padding mặc định
       shape: const CircularNotchedRectangle(),
       notchMargin: 8.0,
       elevation: 15,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _buildNavItem(icon: Icons.home_filled, label: "Trang chủ", index: 0),
-          _buildNavItem(
-            icon: Icons.chat_bubble_outline,
-            label: "Tin nhắn",
-            index: 1,
-          ),
-          const SizedBox(width: 48), // Chừa chỗ cho nút nổi
-          _buildNavItem(icon: Icons.menu_book, label: "Kho thiết bị", index: 3),
-          _buildNavItem(icon: Icons.person, label: "Cá nhân", index: 4),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildNavItem({
-    required IconData icon,
-    required String label,
-    required int index,
-  }) {
-    final isSelected = currentIndex == index;
-    const activeColor = Color(0xff0B1B4D);
-    final inactiveColor = Colors.grey.shade400;
-
-    return GestureDetector(
-      onTap: () => onTap(index),
-      behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        width: 65,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
+      child: SafeArea( // Bọc SafeArea bên trong child của BottomAppBar
+        top: false, 
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
           children: [
-            Icon(
-              icon,
-              color: isSelected ? activeColor : inactiveColor,
-              size: isSelected ? 28 : 24,
-            ),
-            const SizedBox(height: 4),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: isSelected ? activeColor : inactiveColor,
-                  fontSize: 10,
-                  fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ),
+            _buildNavItem(icon: Icons.home_filled, label: "Trang chủ", index: 0),
+            _buildNavItem(icon: Icons.chat_bubble_outline, label: "Tin nhắn", index: 1),
+            const SizedBox(width: 48), // Chừa chỗ cho nút nổi
+            _buildNavItem(icon: Icons.menu_book, label: "Kho thiết bị", index: 3),
+            _buildNavItem(icon: Icons.person, label: "Cá nhân", index: 4),
           ],
         ),
       ),
     );
   }
+
+  Widget _buildNavItem({
+  required IconData icon,
+  required String label,
+  required int index,
+}) {
+  final isSelected = currentIndex == index;
+  const activeColor = Color(0xff0B1B4D);
+  final inactiveColor = Color(0xffBDBDBD); // Dùng màu xám cụ thể thay vì shade400
+
+  return Expanded( // Dùng Expanded thay cho SizedBox(width: 65) để chia đều theo màn hình
+    child: GestureDetector(
+      onTap: () => onTap(index),
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        mainAxisSize: MainAxisSize.min, // Cực kỳ quan trọng để không chiếm hết chiều cao
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          AnimatedContainer( // Thêm hiệu ứng mượt mà khi đổi size icon
+            duration: const Duration(milliseconds: 200),
+            child: Icon(
+              icon,
+              color: isSelected ? activeColor : inactiveColor,
+              size: isSelected ? 28 : 24,
+            ),
+          ),
+          const SizedBox(height: 2), // Giảm nhẹ khoảng cách để an toàn hơn
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: isSelected ? activeColor : inactiveColor,
+                fontSize: 10,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
 }
