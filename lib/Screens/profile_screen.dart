@@ -3,39 +3,61 @@ import 'package:provider/provider.dart';
 import 'package:smart_elec/providers/user_provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
 
   Future<void> _handleLogout(BuildContext context) async {
     // Hiện dialog xác nhận trước khi logout
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text(
-          'Đăng xuất',
-          style: TextStyle(fontWeight: FontWeight.bold),
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
         ),
-        content: const Text('Bạn có chắc muốn đăng xuất không?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Hủy', style: TextStyle(color: Colors.grey)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.redAccent,
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+          left: 20, right: 20, top: 20
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
+            const SizedBox(height: 20),
+            const Text("Chỉnh sửa thông tin", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 25),
+            _buildTextField(nameController, "Họ và tên", Icons.person_outline),
+            const SizedBox(height: 15),
+            _buildTextField(emailController, "Email", Icons.email_outlined),
+            const SizedBox(height: 15),
+            _buildTextField(addressController, "Địa chỉ", Icons.location_on_outlined),
+            const SizedBox(height: 25),
+            SizedBox(
+              width: double.infinity,
+              height: 55,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFF1E3A8A),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+                ),
+                onPressed: () {
+                  _updateProfile({
+                    "fullName": nameController.text,
+                    "email": emailController.text,
+                    "address": addressController.text,
+                  });
+                  Navigator.pop(context);
+                },
+                child: const Text("Lưu thay đổi", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
               ),
             ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Đăng xuất'),
-          ),
-        ],
+          ],
+        ),
       ),
     );
+  }
 
     if (confirmed != true) return;
 
@@ -58,19 +80,15 @@ class ProfileScreen extends StatelessWidget {
     final avatarUrl = user?.avatarUrl;
 
     return Scaffold(
-      backgroundColor: const Color(0xffF8F9FA),
+      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
-        title: const Text(
-          'Cá nhân',
-          style: TextStyle(
-            color: Colors.black,
-            fontWeight: FontWeight.bold,
-            fontSize: 18,
-          ),
-        ),
-        backgroundColor: Colors.white,
         elevation: 0,
-        automaticallyImplyLeading: false,
+        backgroundColor: Colors.white,
+        centerTitle: true,
+        title: const Text("Cá nhân", style: TextStyle(color: Color(0xFF1E293B), fontWeight: FontWeight.bold)),
+        actions: [
+          IconButton(icon: const Icon(Icons.edit_square, color: Color(0xFF3B82F6)), onPressed: _showEditDialog),
+        ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(24),
@@ -130,17 +148,98 @@ class ProfileScreen extends StatelessWidget {
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: Colors.redAccent, width: 1.5),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-              ),
+              ],
             ),
-          ],
-        ),
+          ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Container(
+      width: double.infinity,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.only(bottomLeft: Radius.circular(35), bottomRight: Radius.circular(35)),
+        boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 10, offset: Offset(0, 5))],
+      ),
+      padding: const EdgeInsets.only(bottom: 30, top: 10),
+      child: Column(
+        children: [
+          CircleAvatar(
+            radius: 50,
+            backgroundColor: const Color(0xFFF1F5F9),
+            backgroundImage: _user?.avatarUrl != null ? NetworkImage(_user!.avatarUrl!) : null,
+            child: _user?.avatarUrl == null ? const Icon(Icons.person, size: 50, color: Color(0xFF94A3B8)) : null,
+          ),
+          const SizedBox(height: 15),
+          Text(_user?.fullName ?? "Người dùng", style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF1E293B))),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            decoration: BoxDecoration(color: Colors.blue.withOpacity(0.1), borderRadius: BorderRadius.circular(20)),
+            child: Text(_user?.role ?? "USER", style: const TextStyle(color: Colors.blue, fontSize: 11, fontWeight: FontWeight.bold)),
+          ),
+        ],
       ),
     );
+  }
+
+  Widget _buildInfoCard() {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 15, offset: const Offset(0, 5))],
+      ),
+      child: Column(
+        children: [
+          _buildDetailRow(Icons.phone_android, "Số điện thoại", _user?.phoneNumber ?? ""),
+          const Divider(height: 30),
+          _buildDetailRow(Icons.email_outlined, "Email", _user?.email ?? "Chưa cập nhật"),
+          const Divider(height: 30),
+          _buildDetailRow(Icons.location_on_outlined, "Địa chỉ", _user?.address ?? "Chưa cập nhật"),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDetailRow(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, color: Colors.blue[400], size: 22),
+        const SizedBox(width: 15),
+        Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(color: Colors.grey, fontSize: 12)),
+          Text(value, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF334155), fontSize: 15)),
+        ]),
+      ],
+    );
+  }
+
+  Widget _buildMenuTile(IconData icon, String title, Color color) {
+    return ListTile(
+      leading: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: color.withOpacity(0.1), borderRadius: BorderRadius.circular(10)), child: Icon(icon, color: color)),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w500)),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () {},
+    );
+  }
+
+  Widget _buildLogoutButton() {
+    return SizedBox(
+      width: double.infinity,
+      child: OutlinedButton(
+        style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.red), padding: const EdgeInsets.symmetric(vertical: 15), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15))),
+        onPressed: _handleLogout,
+        child: const Text("Đăng xuất", style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+      ),
+    );
+  }
+
+  Future<void> _handleLogout() async {
+    await _secureStorage.delete(key: 'jwt_token');
+    if (!mounted) return;
+    Navigator.pushNamedAndRemoveUntil(context, '/login', (route) => false);
   }
 }

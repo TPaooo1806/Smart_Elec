@@ -14,7 +14,7 @@ import '../models/chat_session.dart';
 class ApiService {
   // Đọc baseUrl từ file .env, fallback về http://127.0.0.1:3000
   static String get baseUrl => dotenv.env['API_URL'] ?? 'http://127.0.0.1:3000';
-
+  static const _storage = FlutterSecureStorage();
   // Instance dùng chung trong class, không cần khởi tạo lại mỗi lần gọi
   static final _secureStorage = SecureStorageService();
 
@@ -519,12 +519,31 @@ class ApiService {
       headers: headers,
     ));
 
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception('Không thể lấy thông tin cá nhân');
-    }
-
+  if (response.statusCode == 200) {
     return jsonDecode(response.body);
+  } else {
+    throw Exception('Không thể tải thông tin cá nhân');
   }
+}
+
+static Future<Map<String, dynamic>> updateProfile(Map<String, dynamic> data) async {
+  final token = await _storage.read(key: 'jwt_token');
+  
+  final response = await http.patch(
+    Uri.parse('$baseUrl/users/update-profile'), // Khớp với @Patch('update-profile') ở Backend
+    headers: {
+      'Authorization': 'Bearer $token',
+      'Content-Type': 'application/json',
+    },
+    body: jsonEncode(data),
+  );
+
+  if (response.statusCode == 200 || response.statusCode == 201) {
+    return jsonDecode(response.body);
+  } else {
+    throw Exception('Cập nhật thông tin thất bại');
+  }
+}
 
   /// Gửi tin nhắn cho AI Gemini (thông qua Backend)
   static Future<Map<String, dynamic>> sendChatMessage(
