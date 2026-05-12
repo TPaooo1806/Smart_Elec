@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:smart_elec/main.dart';
 import 'package:smart_elec/services/secure_storage_service.dart';
 import 'package:http/http.dart' as http;
@@ -24,10 +25,12 @@ class ApiService {
   // ─────────────────────────────────────────────────────────────────
   static Future<void> bookTechnician(int sessionId) async {
     final headers = await _getHeaders();
-    final response = _handleResponse(await http.post(
-      Uri.parse('$baseUrl/chats/$sessionId/book'),
-      headers: headers,
-    ));
+    final response = _handleResponse(
+      await http.post(
+        Uri.parse('$baseUrl/chats/$sessionId/book'),
+        headers: headers,
+      ),
+    );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('Không thể tạo đơn đặt thợ. Vui lòng thử lại.');
     }
@@ -88,7 +91,9 @@ class ApiService {
       ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text("⚠️ Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại!"),
+          content: Text(
+            "⚠️ Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại!",
+          ),
           backgroundColor: Colors.redAccent,
           behavior: SnackBarBehavior.floating,
           duration: Duration(seconds: 4),
@@ -97,7 +102,10 @@ class ApiService {
     }
 
     // 4. Điều hướng về Login và xóa sạch các màn hình cũ trong stack
-    navigatorKey.currentState?.pushNamedAndRemoveUntil('/login', (route) => false);
+    navigatorKey.currentState?.pushNamedAndRemoveUntil(
+      '/login',
+      (route) => false,
+    );
   }
 
   // ─────────────────────────────────────────────────────────────────
@@ -165,14 +173,16 @@ class ApiService {
   /// Ném [Exception] nếu server trả về lỗi (status code != 2xx).
   static Future<void> saveHistory(RepairCase repairCase) async {
     final headers = await _getHeaders();
-    final response = _handleResponse(await http.post(
-      Uri.parse('$baseUrl/chats/save'),
-      headers: headers,
-      body: jsonEncode({
-        'title': repairCase.title, // Flutter title → Prisma deviceType
-        'summary': repairCase.summary, // Flutter summary → Prisma aiSummary
-      }),
-    ));
+    final response = _handleResponse(
+      await http.post(
+        Uri.parse('$baseUrl/chats/save'),
+        headers: headers,
+        body: jsonEncode({
+          'title': repairCase.title, // Flutter title → Prisma deviceType
+          'summary': repairCase.summary, // Flutter summary → Prisma aiSummary
+        }),
+      ),
+    );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       // Cố gắng đọc message lỗi từ server để log/debug
@@ -197,10 +207,9 @@ class ApiService {
   /// sang model [RepairCase] của Flutter (title, summary, id: String).
   static Future<List<RepairCase>> getHistory() async {
     final headers = await _getHeaders();
-    final response = _handleResponse(await http.get(
-      Uri.parse('$baseUrl/chats/history'),
-      headers: headers,
-    ));
+    final response = _handleResponse(
+      await http.get(Uri.parse('$baseUrl/chats/history'), headers: headers),
+    );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       String serverMessage = 'Không thể tải lịch sử chẩn đoán.';
@@ -235,10 +244,9 @@ class ApiService {
   /// Lấy danh sách các phiên chat (Hộp thư)
   static Future<List<ChatSession>> getChatSessions() async {
     final headers = await _getHeaders();
-    final response = _handleResponse(await http.get(
-      Uri.parse('$baseUrl/chats'),
-      headers: headers,
-    ));
+    final response = _handleResponse(
+      await http.get(Uri.parse('$baseUrl/chats'), headers: headers),
+    );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('Không thể tải danh sách phiên chat.');
@@ -251,10 +259,9 @@ class ApiService {
   /// Lấy thông tin chi tiết một phiên chat (bao gồm status)
   static Future<ChatSession> getSessionById(int sessionId) async {
     final headers = await _getHeaders();
-    final response = _handleResponse(await http.get(
-      Uri.parse('$baseUrl/chats/$sessionId'),
-      headers: headers,
-    ));
+    final response = _handleResponse(
+      await http.get(Uri.parse('$baseUrl/chats/$sessionId'), headers: headers),
+    );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('Không thể lấy thông tin phiên chat.');
@@ -266,10 +273,12 @@ class ApiService {
   /// Lấy lịch sử tin nhắn của một phiên chat cụ thể
   static Future<List<dynamic>> getChatMessages(int sessionId) async {
     final headers = await _getHeaders();
-    final response = _handleResponse(await http.get(
-      Uri.parse('$baseUrl/chats/$sessionId/messages'),
-      headers: headers,
-    ));
+    final response = _handleResponse(
+      await http.get(
+        Uri.parse('$baseUrl/chats/$sessionId/messages'),
+        headers: headers,
+      ),
+    );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('Không thể tải tin nhắn.');
@@ -362,7 +371,9 @@ class ApiService {
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final body = jsonDecode(response.body);
-      throw Exception(body['message'] ?? 'Lỗi hệ thống: ${response.statusCode}');
+      throw Exception(
+        body['message'] ?? 'Lỗi hệ thống: ${response.statusCode}',
+      );
     }
   }
 
@@ -378,7 +389,6 @@ class ApiService {
       throw Exception(body['message'] ?? 'Không thể xác nhận đã đến nơi.');
     }
   }
-
 
   /// Thợ chủ động hủy đơn (Từ bỏ - Dùng cho Thợ)
   static Future<void> cancelJobTech(int sessionId) async {
@@ -425,10 +435,9 @@ class ApiService {
 
   static Future<List<Device>> getDevices() async {
     final headers = await _getHeaders();
-    final response = _handleResponse(await http.get(
-      Uri.parse('$baseUrl/devices'),
-      headers: headers,
-    ));
+    final response = _handleResponse(
+      await http.get(Uri.parse('$baseUrl/devices'), headers: headers),
+    );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('Không thể tải danh sách thiết bị');
@@ -481,7 +490,10 @@ class ApiService {
   // ─────────────────────────────────────────────────────────────────
 
   /// Cập nhật FCM Token để nhận thông báo đẩy
-  static Future<void> updateFcmToken(String fcmToken, {String? jwtToken}) async {
+  static Future<void> updateFcmToken(
+    String fcmToken, {
+    String? jwtToken,
+  }) async {
     try {
       Map<String, String> headers;
       if (jwtToken != null) {
@@ -512,38 +524,44 @@ class ApiService {
   /// Lấy thông tin cá nhân của user đang đăng nhập
   static Future<Map<String, dynamic>> getProfile() async {
     final headers = await _getHeaders();
-    final response = _handleResponse(await http.get(
+    final response = _handleResponse(
+      await http.get(
+        Uri.parse(
+          '$baseUrl/auth/profile',
+        ), // Giả định endpoint profile nằm ở /auth/profile
+        headers: headers,
+      ),
+    );
+
+    if (response.statusCode == 200) {
+      return jsonDecode(response.body);
+    } else {
+      throw Exception('Không thể tải thông tin cá nhân');
+    }
+  }
+
+  static Future<Map<String, dynamic>> updateProfile(
+    Map<String, dynamic> data,
+  ) async {
+    final token = await _storage.read(key: 'jwt_token');
+
+    final response = await http.patch(
       Uri.parse(
-        '$baseUrl/auth/profile',
-      ), // Giả định endpoint profile nằm ở /auth/profile
-      headers: headers,
-    ));
+        '$baseUrl/users/update-profile',
+      ), // Khớp với @Patch('update-profile') ở Backend
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode(data),
+    );
 
-  if (response.statusCode == 200) {
-    return jsonDecode(response.body);
-  } else {
-    throw Exception('Không thể tải thông tin cá nhân');
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      return jsonDecode(response.body);
+    } else {
+      throw Exception('Cập nhật thông tin thất bại');
+    }
   }
-}
-
-static Future<Map<String, dynamic>> updateProfile(Map<String, dynamic> data) async {
-  final token = await _storage.read(key: 'jwt_token');
-  
-  final response = await http.patch(
-    Uri.parse('$baseUrl/users/update-profile'), // Khớp với @Patch('update-profile') ở Backend
-    headers: {
-      'Authorization': 'Bearer $token',
-      'Content-Type': 'application/json',
-    },
-    body: jsonEncode(data),
-  );
-
-  if (response.statusCode == 200 || response.statusCode == 201) {
-    return jsonDecode(response.body);
-  } else {
-    throw Exception('Cập nhật thông tin thất bại');
-  }
-}
 
   /// Gửi tin nhắn cho AI Gemini (thông qua Backend)
   static Future<Map<String, dynamic>> sendChatMessage(
@@ -627,7 +645,9 @@ static Future<Map<String, dynamic>> updateProfile(Map<String, dynamic> data) asy
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final body = jsonDecode(response.body);
-      throw Exception(body['message'] ?? 'Không thể gửi đánh giá. Vui lòng thử lại.');
+      throw Exception(
+        body['message'] ?? 'Không thể gửi đánh giá. Vui lòng thử lại.',
+      );
     }
   }
 
