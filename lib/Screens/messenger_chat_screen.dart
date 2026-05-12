@@ -53,6 +53,8 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
   String _connectionStatus = 'Đang kết nối...';
   String _sessionStatus = 'AI_CONSULTING';
   DateTime? _sessionUpdatedAt;
+  bool _isDangerous = false;
+  bool _bannerDismissed = false;
 
   // Danh sách tin nhắn thật
   final List<ChatMessage> _messages = [];
@@ -87,8 +89,13 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
           _sessionStatus = session.status;
           _sessionUpdatedAt = session.updatedAt;
           _hasReviewed = session.review != null;
+          _isDangerous = session.isDangerous;
           if (session.status == 'COMPLETED') {
             _isJobCompleted = true;
+          }
+          
+          if (_isDangerous) {
+            _triggerEmergencyVibration();
           }
         });
 
@@ -227,6 +234,13 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
     await _socketService.connect(widget.sessionId);
   }
 
+  void _triggerEmergencyVibration() async {
+    for (int i = 0; i < 3; i++) {
+      HapticFeedback.heavyImpact();
+      await Future.delayed(const Duration(milliseconds: 200));
+    }
+  }
+
   Future<void> _loadChatHistory() async {
     try {
       final rawData = await ApiService.getChatMessages(widget.sessionId);
@@ -284,6 +298,39 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
       // vì đơn đã hoàn thành và sẽ bị ẩn khỏi danh sách tin nhắn.
       Navigator.pop(context);
     }
+  }
+
+  Widget _buildDangerBanner() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      color: Colors.red[800],
+      child: Row(
+        children: [
+          const Icon(Icons.warning_amber_rounded, color: Colors.white, size: 22),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'CẢNH BÁO NGUY HIỂM',
+                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                Text(
+                  'Phát hiện rủi ro cao. Vui lòng ngắt điện ngay!',
+                  style: TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.close, color: Colors.white, size: 18),
+            onPressed: () => setState(() => _bannerDismissed = true),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildCompletedBanner() {
@@ -491,6 +538,7 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
         child: Column(
           children: [
             _buildConnectionBanner(),
+            if (_isDangerous && !_bannerDismissed) _buildDangerBanner(),
             _buildCompletedBanner(), // ← Banner hoàn thành + nút đánh giá
             Expanded(
               child: _isLoadingHistory
@@ -578,7 +626,9 @@ class _MessengerChatScreenState extends State<MessengerChatScreen> {
 
   PreferredSizeWidget _buildAppBar() {
     return AppBar(
-      backgroundColor: Colors.white,
+      backgroundColor: _isDangerous 
+          ? const Color.fromARGB(255, 255, 232, 232) 
+          : Colors.white,
       elevation: 0.5,
       iconTheme: const IconThemeData(color: Colors.black87),
       titleSpacing: 0,

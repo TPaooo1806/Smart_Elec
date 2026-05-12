@@ -5,12 +5,14 @@ class RepairCase {
   final String title;
   final DateTime date;
   final String summary;
+  final bool isDangerous;
 
   RepairCase({
     required this.id,
     required this.title,
     required this.date,
     required this.summary,
+    this.isDangerous = false,
   });
 
   // Chuyển Object thành dạng Map chuẩn JSON (Sẵn sàng cho cả SharedPreferences và Firebase sau này)
@@ -20,6 +22,7 @@ class RepairCase {
       'title': title,
       'date': date.toIso8601String(),
       'summary': summary,
+      'isDangerous': isDangerous,
     };
   }
 
@@ -30,6 +33,7 @@ class RepairCase {
       title: map['title'] ?? 'Chưa rõ thiết bị',
       date: map['date'] != null ? DateTime.parse(map['date']) : DateTime.now(),
       summary: map['summary'] ?? '',
+      isDangerous: map['isDangerous'] ?? false,
     );
   }
 

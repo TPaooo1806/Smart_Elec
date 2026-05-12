@@ -150,8 +150,20 @@ class _ChatScreenState extends State<ChatScreen> {
         _isRedAlert =
             _diagnosisCtx.riskLevel == RiskLevel.red ||
             _diagnosisCtx.dangerFlags.isNotEmpty;
-        if (_isRedAlert) _bannerDismissed = false;
+        
+        if (_isRedAlert) {
+          _bannerDismissed = false;
+          _triggerEmergencyVibration();
+        }
       });
+    }
+  }
+
+  void _triggerEmergencyVibration() async {
+    // Rung 3 lần khẩn cấp theo yêu cầu của User
+    for (int i = 0; i < 3; i++) {
+      HapticFeedback.heavyImpact();
+      await Future.delayed(const Duration(milliseconds: 200));
     }
   }
 
@@ -410,7 +422,6 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isRedAlert && !_bannerDismissed) HapticFeedback.heavyImpact();
     return Scaffold(
       backgroundColor: _getBgColor(),
       appBar: _buildAppBar(),
@@ -455,7 +466,9 @@ class _ChatScreenState extends State<ChatScreen> {
   PreferredSizeWidget _buildAppBar() {
     // 1. Nâng cấp AppBar (Header)
     return AppBar(
-      backgroundColor: const Color.fromARGB(255, 250, 222, 222),
+      backgroundColor: _isRedAlert 
+        ? const Color.fromARGB(255, 255, 235, 235) // Đỏ nhạt khi có nguy hiểm
+        : const Color.fromARGB(255, 241, 245, 249), // Màu mặc định
       elevation: 1,
       shadowColor: Colors.black.withOpacity(0.1),
       iconTheme: const IconThemeData(color: Colors.black87),

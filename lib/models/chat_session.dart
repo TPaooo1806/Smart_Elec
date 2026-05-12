@@ -3,6 +3,7 @@ class ChatSession {
   final String? deviceType;
   final String? symptom;
   final String status;
+  final bool isDangerous;
   final DateTime createdAt;
   final DateTime updatedAt;
   final SessionUser? customer;
@@ -20,6 +21,7 @@ class ChatSession {
     this.customer,
     this.technician,
     this.review,
+    this.isDangerous = false,
     required this.messages,
   });
 
@@ -36,11 +38,24 @@ class ChatSession {
           ? SessionUser.fromJson(json['technician'])
           : null,
       review: json['review'],
+      isDangerous: json['isDangerous'] ?? false,
       messages: (json['messages'] as List?)
               ?.map((m) => SessionMessage.fromJson(m))
               .toList() ??
           [],
     );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'id': id,
+      'deviceType': deviceType,
+      'symptom': symptom,
+      'status': status,
+      'isDangerous': isDangerous,
+      'createdAt': createdAt.toIso8601String(),
+      'updatedAt': updatedAt.toIso8601String(),
+    };
   }
 }
 
