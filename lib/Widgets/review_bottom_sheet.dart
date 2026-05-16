@@ -177,174 +177,179 @@ class _ReviewBottomSheetState extends State<ReviewBottomSheet>
             left: 24,
             right: 24,
             top: 16,
-            bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+            bottom: MediaQuery.of(context).viewInsets.bottom,
           ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Handle bar
-                Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: Colors.grey[300],
-                    borderRadius: BorderRadius.circular(2),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Handle bar
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.grey[300],
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 24),
+                  const SizedBox(height: 24),
 
-                // ── HEADER: Avatar + Tên thợ ──
-                ScaleTransition(
-                  scale: _scaleAnimation,
-                  child: Column(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            colors: [Colors.orange[300]!, Colors.orange[700]!],
+                  // ── HEADER: Avatar + Tên thợ ──
+                  ScaleTransition(
+                    scale: _scaleAnimation,
+                    child: Column(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(3),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              colors: [Colors.orange[300]!, Colors.orange[700]!],
+                            ),
+                          ),
+                          child: CircleAvatar(
+                            radius: 42,
+                            backgroundColor: Colors.grey[200],
+                            backgroundImage: widget.technicianAvatarUrl != null
+                                ? NetworkImage(widget.technicianAvatarUrl!)
+                                : null,
+                            child: widget.technicianAvatarUrl == null
+                                ? const Icon(Icons.person, size: 42, color: Colors.white)
+                                : null,
                           ),
                         ),
-                        child: CircleAvatar(
-                          radius: 42,
-                          backgroundColor: Colors.grey[200],
-                          backgroundImage: widget.technicianAvatarUrl != null
-                              ? NetworkImage(widget.technicianAvatarUrl!)
-                              : null,
-                          child: widget.technicianAvatarUrl == null
-                              ? const Icon(Icons.person, size: 42, color: Colors.white)
-                              : null,
+                        const SizedBox(height: 12),
+                        const Text(
+                          'Đánh giá chất lượng dịch vụ',
+                          style: TextStyle(fontSize: 13, color: Colors.grey),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        'Đánh giá chất lượng dịch vụ',
-                        style: TextStyle(fontSize: 13, color: Colors.grey),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        widget.technicianName,
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.black87,
+                        const SizedBox(height: 4),
+                        Text(
+                          widget.technicianName,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.black87,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
 
-                const SizedBox(height: 24),
-                Divider(color: Colors.grey[200]),
-                const SizedBox(height: 16),
+                  const SizedBox(height: 24),
+                  Divider(color: Colors.grey[200]),
+                  const SizedBox(height: 16),
 
-                // ── STAR RATING ──
-                const Text(
-                  'Bạn cảm thấy dịch vụ thế nào?',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 12),
-                _buildStarRating(),
-                if (_reviewState.rating > 0) ...[
-                  const SizedBox(height: 6),
-                  Text(
-                    _getRatingLabel(_reviewState.rating),
-                    style: TextStyle(
-                      color: _getRatingColor(_reviewState.rating),
-                      fontWeight: FontWeight.w600,
-                      fontSize: 14,
+                  // ── STAR RATING ──
+                  const Text(
+                    'Bạn cảm thấy dịch vụ thế nào?',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 12),
+                  _buildStarRating(),
+                  if (_reviewState.rating > 0) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      _getRatingLabel(_reviewState.rating),
+                      style: TextStyle(
+                        color: _getRatingColor(_reviewState.rating),
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ],
+
+                  const SizedBox(height: 20),
+
+                  // ── TAGS ──
+                  const Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Điều bạn ấn tượng nhất:',
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _buildTagChips(),
+
+                  const SizedBox(height: 20),
+
+                  // ── COMMENT BOX ──
+                  Container(
+                    decoration: BoxDecoration(
+                      color: Colors.grey[50],
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: Colors.grey[200]!),
+                    ),
+                    child: TextField(
+                      controller: _commentController,
+                      maxLines: 3,
+                      decoration: const InputDecoration(
+                        hintText: 'Chia sẻ thêm trải nghiệm của bạn... (tùy chọn)',
+                        hintStyle: TextStyle(color: Colors.grey, fontSize: 14),
+                        border: InputBorder.none,
+                        contentPadding: EdgeInsets.all(16),
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  // ── SUBMIT BUTTON ──
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 54,
+                      child: ElevatedButton(
+                        onPressed: _reviewState.isSubmitting ? null : _submit,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.orange[700],
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor: Colors.orange[200],
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          elevation: 0,
+                        ),
+                        child: _reviewState.isSubmitting
+                            ? const SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 2.5,
+                                ),
+                              )
+                            : const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.star_rounded, size: 22),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    'GỬI ĐÁNH GIÁ',
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text(
+                      'Đánh giá sau',
+                      style: TextStyle(color: Colors.grey),
                     ),
                   ),
                 ],
-
-                const SizedBox(height: 20),
-
-                // ── TAGS ──
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    'Điều bạn ấn tượng nhất:',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                _buildTagChips(),
-
-                const SizedBox(height: 20),
-
-                // ── COMMENT BOX ──
-                Container(
-                  decoration: BoxDecoration(
-                    color: Colors.grey[50],
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.grey[200]!),
-                  ),
-                  child: TextField(
-                    controller: _commentController,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      hintText: 'Chia sẻ thêm trải nghiệm của bạn... (tùy chọn)',
-                      hintStyle: TextStyle(color: Colors.grey, fontSize: 14),
-                      border: InputBorder.none,
-                      contentPadding: EdgeInsets.all(16),
-                    ),
-                  ),
-                ),
-
-                const SizedBox(height: 24),
-
-                // ── SUBMIT BUTTON ──
-                SizedBox(
-                  width: double.infinity,
-                  height: 54,
-                  child: ElevatedButton(
-                    onPressed: _reviewState.isSubmitting ? null : _submit,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.orange[700],
-                      foregroundColor: Colors.white,
-                      disabledBackgroundColor: Colors.orange[200],
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      elevation: 0,
-                    ),
-                    child: _reviewState.isSubmitting
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              color: Colors.white,
-                              strokeWidth: 2.5,
-                            ),
-                          )
-                        : const Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.star_rounded, size: 22),
-                              SizedBox(width: 8),
-                              Text(
-                                'GỬI ĐÁNH GIÁ',
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                            ],
-                          ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: const Text(
-                    'Đánh giá sau',
-                    style: TextStyle(color: Colors.grey),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         );

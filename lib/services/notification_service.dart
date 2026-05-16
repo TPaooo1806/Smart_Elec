@@ -91,10 +91,17 @@ class NotificationService {
         String type = message.data['type'] ?? 'default';
         
         if (type == 'NEW_JOB') {
-          _showJobAlertNotification(
+          showJobAlertNotification(
             message.notification!.title ?? "Có đơn mới!",
             message.notification!.body ?? "Bạn có một yêu cầu sửa chữa gần đây.",
             message.data['jobId']?.toString() ?? '',
+          );
+        } else if (type == 'JOB_ACCEPTED') {
+          // 🔴 HIỆN THÔNG BÁO CHO KHÁCH KHI CÓ THỢ NHẬN ĐƠN
+          showNewMessageNotification(
+            message.notification!.title ?? "✅ Có thợ nhận đơn!",
+            message.notification!.body ?? "Một kỹ thuật viên đã chấp nhận yêu cầu của bạn.",
+            payload: _convertDataToString(message.data),
           );
         } else {
           showNewMessageNotification(
@@ -150,7 +157,11 @@ class NotificationService {
     } else if (type == 'JOB_ACCEPTED' && data['sessionId'] != null) {
       navigatorKey.currentState?.pushNamed('/chat_detail', arguments: {
         'sessionId': int.parse(data['sessionId'].toString()),
-        'receiver': {'fullName': 'Khách hàng', 'role': 'USER'},
+        'receiver': {
+          'fullName': data['technicianName'] ?? 'Kỹ thuật viên', // Sửa: Lấy đúng key từ Backend
+          'avatarUrl': data['technicianAvatar'],             // Sửa: Lấy đúng key từ Backend
+          'role': 'TECHNICIAN',                              // Sửa: Đây là thợ đang chat với mình
+        },
       });
     }
   }
@@ -169,7 +180,7 @@ class NotificationService {
   }
 
   // Thông báo đặc biệt cho đơn hàng (có chuông to)
-  static Future<void> _showJobAlertNotification(String title, String body, String jobId) async {
+  static Future<void> showJobAlertNotification(String title, String body, String jobId) async {
     const AndroidNotificationDetails androidDetails = AndroidNotificationDetails(
       'job_alerts',
       'Cảnh báo đơn hàng',
@@ -181,7 +192,7 @@ class NotificationService {
     );
 
     await _notificationsPlugin.show(
-      id: 999, // ID cố định hoặc random cho job alert
+      id: jobId.hashCode, // SỬA: Dùng hash của jobId để không bị ghi đè khi có nhiều đơn
       title: title,
       body: body,
       notificationDetails: const NotificationDetails(android: androidDetails),

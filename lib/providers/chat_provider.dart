@@ -30,7 +30,7 @@ class ChatProvider extends ChangeNotifier {
   Future<void> initChatSocket(int sessionId) async {
     if (_socket != null && _socket!.connected) return;
 
-    final token = await _storage.read(key: 'jwt_token');
+    final token = await _storage.read(key: 'access_token');
     final baseUrl = dotenv.get('API_URL', fallback: 'http://localhost:3000');
 
     _socket = IO.io(baseUrl, IO.OptionBuilder()

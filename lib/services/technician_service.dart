@@ -9,7 +9,7 @@ class TechnicianService {
 
   // Helper lấy headers kèm JWT Token
   Future<Map<String, String>> _getHeaders() async {
-    final token = await _storage.read(key: 'jwt_token');
+    final token = await _storage.read(key: 'access_token');
     return {
       'Content-Type': 'application/json',
       'Authorization': 'Bearer $token',
@@ -27,7 +27,12 @@ class TechnicianService {
       if (response.statusCode == 200) {
         return json.decode(response.body);
       } else {
-        throw Exception('Lỗi khi tải danh sách đơn hàng');
+        try {
+          final errorData = json.decode(response.body);
+          throw Exception(errorData['message'] ?? 'Lỗi khi tải danh sách đơn hàng');
+        } catch (_) {
+          throw Exception('Lỗi khi tải danh sách đơn hàng (${response.statusCode})');
+        }
       }
     } catch (e) {
       rethrow;

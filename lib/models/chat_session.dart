@@ -10,6 +10,11 @@ class ChatSession {
   final SessionUser? technician;
   final Map<String, dynamic>? review;
   final List<SessionMessage> messages;
+  final String? contactName;
+  final String? contactPhone;
+  final String? address;
+  final double? latitude;
+  final double? longitude;
 
   ChatSession({
     required this.id,
@@ -23,6 +28,11 @@ class ChatSession {
     this.review,
     this.isDangerous = false,
     required this.messages,
+    this.contactName,
+    this.contactPhone,
+    this.address,
+    this.latitude,
+    this.longitude,
   });
 
   factory ChatSession.fromJson(Map<String, dynamic> json) {
@@ -43,6 +53,11 @@ class ChatSession {
               ?.map((m) => SessionMessage.fromJson(m))
               .toList() ??
           [],
+      contactName: json['contactName'],
+      contactPhone: json['contactPhone'],
+      address: json['address'],
+      latitude: json['latitude'] != null ? (json['latitude'] as num).toDouble() : null,
+      longitude: json['longitude'] != null ? (json['longitude'] as num).toDouble() : null,
     );
   }
 
@@ -55,6 +70,11 @@ class ChatSession {
       'isDangerous': isDangerous,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
+      'contactName': contactName,
+      'contactPhone': contactPhone,
+      'address': address,
+      'latitude': latitude,
+      'longitude': longitude,
     };
   }
 }

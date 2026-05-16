@@ -39,7 +39,7 @@ class TechProfileScreen extends StatelessWidget {
     if (confirmed != true) return;
 
     // Xóa token
-    await _secureStorage.delete(key: 'jwt_token');
+    await _secureStorage.delete(key: 'access_token');
 
     if (!context.mounted) return;
 

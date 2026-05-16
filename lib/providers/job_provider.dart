@@ -3,6 +3,7 @@ import 'package:socket_io_client/socket_io_client.dart' as IO;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import '../services/technician_service.dart';
+import '../services/notification_service.dart';
 import '../models/chat_message.dart';
 
 class JobProvider extends ChangeNotifier {
@@ -31,7 +32,7 @@ class JobProvider extends ChangeNotifier {
   Future<void> initSocket() async {
     if (_socket != null && _socket!.connected) return;
 
-    final token = await _storage.read(key: 'jwt_token');
+    final token = await _storage.read(key: 'access_token');
     final baseUrl = dotenv.get('API_URL', fallback: 'http://localhost:3000');
 
     _socket = IO.io(baseUrl, IO.OptionBuilder()
@@ -40,12 +41,30 @@ class JobProvider extends ChangeNotifier {
       .enableAutoConnect()
       .build());
 
-    _socket!.onConnect((_) => debugPrint('📡 Socket connected (Job Board)'));
+    debugPrint('🌐 Socket đang kết nối tới: $baseUrl');
+
+    _socket!.onConnect((_) => debugPrint('📡 Socket connected (Job Board) tại $baseUrl'));
+    _socket!.onConnectError((err) => debugPrint('❌ Socket lỗi kết nối: $err'));
+    _socket!.onError((err) => debugPrint('❌ Socket error: $err'));
 
     _socket!.on('new_broadcast_job', (data) {
       debugPrint('🔔 Nhận được đơn mới: $data');
+      // Thêm đơn vào danh sách hiển thị
       broadcastJobs.insert(0, data);
       notifyListeners();
+
+      // Thống nhất ID: Ưu tiên sessionId (từ backend socket payload), fallback về id
+      final String jobId = (data['sessionId'] ?? data['id'] ?? '').toString();
+
+      if (jobId.isNotEmpty) {
+        NotificationService.showJobAlertNotification(
+          "🔥 ĐƠN HÀNG MỚI!",
+          "Có khách hàng đang cần sửa ${data['deviceType'] ?? 'thiết bị'}",
+          jobId,
+        );
+      } else {
+        debugPrint('⚠️ Cảnh báo: Nhận đơn mới từ Socket nhưng thiếu ID để bắn notification!');
+      }
     });
 
     _socket!.onDisconnect((_) => debugPrint('🔌 Socket disconnected'));
@@ -53,26 +72,41 @@ class JobProvider extends ChangeNotifier {
 
   // 3. Hàm Nhận đơn (Optimistic Locking) - BẢN CHUẨN 2 THAM SỐ
   Future<void> acceptJob(dynamic job, BuildContext context) async {
-    final int sessionId = job['id'];
-    final int version = job['version'];
+    // THỐNG NHẤT ID: Lấy sessionId hoặc id từ object job
+    final int? sessionId = job['sessionId'] ?? job['id'];
+    final int version = job['version'] ?? 1;
     
+    if (sessionId == null) {
+      debugPrint("❌ CRITICAL: Không thể nhận đơn vì thiếu ID. Dữ liệu nhận được: $job");
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('⚠️ Lỗi: Không xác định được ID đơn hàng!'), backgroundColor: Colors.red),
+        );
+      }
+      return;
+    }
+
     isLoading = true;
     notifyListeners();
 
     try {
+      debugPrint("🚀 Đang gửi yêu cầu nhận đơn: sessionId=$sessionId, version=$version");
       final success = await _service.acceptJob(sessionId, version);
+      
       if (success) {
-        broadcastJobs.removeWhere((j) => j['id'] == sessionId);
+        broadcastJobs.removeWhere((j) => (j['sessionId'] ?? j['id']) == sessionId);
         notifyListeners();
 
         if (context.mounted) {
           final userData = job['user'];
-          if (userData == null) throw Exception('Không tìm thấy thông tin khách hàng');
+          if (userData == null) {
+            debugPrint("⚠️ Cảnh báo: Nhận đơn thành công nhưng dữ liệu 'user' trả về bị null!");
+          }
 
           final receiver = User(
-            id: userData['id'],
-            fullName: userData['fullName'] ?? 'Khách hàng',
-            avatarUrl: userData['avatarUrl'],
+            id: userData?['id'] ?? 0,
+            fullName: userData?['fullName'] ?? 'Khách hàng',
+            avatarUrl: userData?['avatarUrl'],
             role: 'USER',
           );
 
@@ -91,8 +125,11 @@ class JobProvider extends ChangeNotifier {
         }
       }
     } catch (e) {
-      broadcastJobs.removeWhere((j) => j['id'] == sessionId);
+      debugPrint("❌ Lỗi khi thực hiện acceptJob: $e");
+      // Xóa đơn khỏi danh sách local nếu đơn đã bị người khác nhận (tránh thợ bấm lại)
+      broadcastJobs.removeWhere((j) => (j['sessionId'] ?? j['id']) == sessionId);
       notifyListeners();
+      
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('⚠️ $e'), backgroundColor: Colors.red),

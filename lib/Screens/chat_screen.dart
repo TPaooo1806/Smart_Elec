@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:flutter/services.dart';
 import '../Widgets/custom_loading_button.dart';
+import '../Widgets/booking_bottom_sheet.dart';
 
 class ChatMessage {
   final String text;
@@ -50,6 +51,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   DiagnosisContext _diagnosisCtx = const DiagnosisContext();
   bool _isRedAlert = false;
+  int? _currentSessionId; // Thêm để theo dõi phiên hiện tại
 
   final ImagePicker _picker = ImagePicker();
   Uint8List? _selectedImageBytes;
@@ -232,10 +234,12 @@ class _ChatScreenState extends State<ChatScreen> {
         text,
         imageBase64: imageBase64,
         history: history,
+        sessionId: _currentSessionId, // TRUYỀN SESSION ID HIỆN TẠI
       );
       _updateState(response);
       if (mounted) {
         setState(() {
+          _currentSessionId = response['sessionId']; // CẬP NHẬT ID MỚI (nếu có)
           _messages.add(
             ChatMessage(
               text: response['text'],
@@ -260,30 +264,44 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _handleBooking(int? sessionId) async {
     if (sessionId == null || _isBooking) return;
-    setState(() => _isBooking = true);
-    try {
-      await ApiService.bookTechnician(sessionId);
-      if (mounted) {
-        setState(() {
-          _isBooking = false;
-          _isChatLocked = true;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("✅ Hệ thống đang tìm kiếm thợ cho bạn!"),
-            backgroundColor: Colors.green,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isBooking = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("❌ Lỗi: $e"), backgroundColor: Colors.red),
-        );
-      }
-    }
+    
+    // Hiển thị Phiếu điền thông tin (Bottom Sheet)
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true, // Cho phép sheet cuộn lên khi có bàn phím
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => BookingBottomSheet(
+        sessionId: sessionId,
+        deviceType: _diagnosisCtx.deviceType,
+        symptom: _diagnosisCtx.symptom,
+        onConfirm: (bookingData) async {
+          setState(() => _isBooking = true);
+          try {
+            await ApiService.bookTechnician(sessionId, bookingData);
+            if (mounted) {
+              setState(() {
+                _isBooking = false;
+                _isChatLocked = true;
+              });
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text("✅ Đã chốt đơn! Hệ thống đang phát sóng tìm thợ quanh khu vực của bạn."),
+                  backgroundColor: Colors.green,
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+            }
+          } catch (e) {
+            if (mounted) {
+              setState(() => _isBooking = false);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text("❌ Lỗi: $e"), backgroundColor: Colors.red),
+              );
+            }
+          }
+        },
+      ),
+    );
   }
 
   // ─── HHÀM XỬ LÝ LIKE/DISLIKE (RLHF) ───
@@ -326,8 +344,18 @@ class _ChatScreenState extends State<ChatScreen> {
     });
   }
 
-  void _resetSession() {
+  Future<void> _resetSession() async {
+    // 1. Gọi API Reset để hủy phiên cũ trên server (nếu đang có phiên)
+    if (_currentSessionId != null) {
+      try {
+        await ApiService.resetAiSession(_currentSessionId!);
+      } catch (e) {
+        debugPrint("Lỗi reset session: $e");
+      }
+    }
+
     setState(() {
+      _currentSessionId = null; // Đưa về null để bắt đầu phiên mới toanh
       _diagnosisCtx = const DiagnosisContext();
       _isRedAlert = false;
       _messages.clear();

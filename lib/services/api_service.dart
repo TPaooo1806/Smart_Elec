@@ -23,12 +23,16 @@ class ApiService {
   // PRIVATE HELPER: Lấy access_token từ Secure Storage và trả về
   // Map headers chuẩn cho mọi request cần xác thực (Authorization).
   // ─────────────────────────────────────────────────────────────────
-  static Future<void> bookTechnician(int sessionId) async {
+  static Future<void> bookTechnician(
+    int sessionId,
+    Map<String, dynamic> bookingData,
+  ) async {
     final headers = await _getHeaders();
     final response = _handleResponse(
       await http.post(
         Uri.parse('$baseUrl/chats/$sessionId/book'),
         headers: headers,
+        body: jsonEncode(bookingData),
       ),
     );
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -168,10 +172,9 @@ class ApiService {
   // CHAT HISTORY APIs (cần JWT token)
   // ─────────────────────────────────────────────────────────────────
 
-  /// Lưu một phiên chẩn đoán lên server.
+  /// Lưu một phiên chẩn đoán lên server và trả về sessionId.
   /// Gọi API: POST /chats/save
-  /// Ném [Exception] nếu server trả về lỗi (status code != 2xx).
-  static Future<void> saveHistory(RepairCase repairCase) async {
+  static Future<int> saveHistory(RepairCase repairCase) async {
     final headers = await _getHeaders();
     final response = _handleResponse(
       await http.post(
@@ -185,20 +188,26 @@ class ApiService {
     );
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      // Cố gắng đọc message lỗi từ server để log/debug
       String serverMessage = 'Không thể lưu lịch sử chẩn đoán.';
       try {
         final body = jsonDecode(response.body) as Map<String, dynamic>;
         serverMessage = body['message'] as String? ?? serverMessage;
       } catch (_) {}
-
-      debugPrint('❌ API LỖI (${response.statusCode}): $serverMessage');
-      debugPrint('👉 TOÀN BỘ PHẢN HỒI: ${response.body}');
-
-      throw Exception('Lỗi ${response.statusCode}: $serverMessage');
+      throw Exception(serverMessage);
     }
 
-    debugPrint('✅ API LƯU LỊCH SỬ THÀNH CÔNG: HTTP 201');
+    final data = jsonDecode(response.body);
+    return data['id'] as int;
+  }
+
+  /// Alias cho luồng Gọi thợ nhanh từ trang chủ
+  static Future<int> createQuickSession(String device, String symptom) async {
+    return saveHistory(RepairCase(
+      id: '',
+      title: device,
+      summary: symptom,
+      date: DateTime.now(),
+    ));
   }
 
   /// Lấy toàn bộ lịch sử chẩn đoán của user đang đăng nhập.
@@ -232,7 +241,7 @@ class ApiService {
         // Mapping: Prisma `createdAt` ISO string → Flutter DateTime
         date: DateTime.parse(map['createdAt'] as String),
         // Mapping: Prisma `aiSummary` → Flutter `summary`
-        summary: map['aiSummary'] as String? ?? '',
+        summary: (map['symptom'] as String?) ?? (map['aiSummary'] as String?) ?? '',
       );
     }).toList();
   }
@@ -543,7 +552,7 @@ class ApiService {
   static Future<Map<String, dynamic>> updateProfile(
     Map<String, dynamic> data,
   ) async {
-    final token = await _storage.read(key: 'jwt_token');
+    final token = await _storage.read(key: 'access_token');
 
     final response = await http.patch(
       Uri.parse(
@@ -568,6 +577,7 @@ class ApiService {
     String message, {
     String? imageBase64,
     List<Map<String, String>>? history,
+    int? sessionId, // THÊM THAM SỐ NÀY
   }) async {
     final headers = await _getHeaders();
     final response = await http.post(
@@ -577,6 +587,7 @@ class ApiService {
         'message': message,
         'image': imageBase64,
         'history': history,
+        'sessionId': sessionId, // TRUYỀN LÊN BACKEND
       }),
     );
 
@@ -590,6 +601,20 @@ class ApiService {
     }
 
     return jsonDecode(response.body) as Map<String, dynamic>;
+  }
+
+  /// [Reset AI Session] Hủy bỏ phiên chẩn đoán hiện tại để bắt đầu phiên mới sạch sẽ
+  static Future<void> resetAiSession(int sessionId) async {
+    final headers = await _getHeaders();
+    final response = await http.post(
+      Uri.parse('$baseUrl/ai/reset-session'),
+      headers: headers,
+      body: jsonEncode({'sessionId': sessionId}),
+    );
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Không thể reset phiên chat.');
+    }
   }
 
   /// Lấy danh sách các phiên chat (Hộp thư) - Dùng cho cả User và Tech

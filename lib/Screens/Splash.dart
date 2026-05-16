@@ -48,25 +48,28 @@ class _SplashScreenState extends State<SplashScreen> {
     // 1. Dọn dẹp token cũ nếu có (Migration)
     await StorageService.migrateOldToken();
 
-    await Future.delayed(const Duration(seconds: 3));
-    if (!mounted) return;
-
     // 2. Lấy token mới từ Secure Storage
     final token = await _secureStorage.getAccessToken();
 
     if (token != null && !JwtDecoder.isExpired(token)) {
-      // 3. Token hợp lệ -> Nạp Profile vào Provider trước khi vào Main
-      if (mounted) {
-        await Provider.of<UserProvider>(context, listen: false).fetchProfile();
-        final user = Provider.of<UserProvider>(context, listen: false).user;
-        if (user == null) {
-          // Lỗi mạng hoặc Token hết hạn đột xuất -> Về Login
-          if (mounted) Navigator.pushReplacementNamed(context, '/login');
-          return;
-        }
-        // 🟢 Kết nối Socket ngay sau khi nạp profile auto-login thành công
-        ChatSocketService().connect(null);
+      // 3. Token hợp lệ -> Nạp Profile SONG SONG với thời gian hiệu ứng Splash tối thiểu
+      // Kỹ thuật: Chạy đồng thời fetchProfile() và delay 800ms.
+      // Ai xong sau thì mới chuyển trang → UX mượt mà, không bao giờ chờ thừa.
+      await Future.wait([
+        Future.delayed(const Duration(milliseconds: 800)),
+        Provider.of<UserProvider>(context, listen: false).fetchProfile(),
+      ]);
+
+      if (!mounted) return;
+
+      final user = Provider.of<UserProvider>(context, listen: false).user;
+      if (user == null) {
+        // Lỗi mạng hoặc Token hết hạn đột xuất -> Về Login
+        if (mounted) Navigator.pushReplacementNamed(context, '/login');
+        return;
       }
+      // 🟢 Kết nối Socket ngay sau khi nạp profile auto-login thành công
+      ChatSocketService().connect(null);
 
       // 4. Check role để điều hướng
       Map<String, dynamic> decodedToken = JwtDecoder.decode(token);
@@ -78,7 +81,9 @@ class _SplashScreenState extends State<SplashScreen> {
         Navigator.pushReplacementNamed(context, '/main');
       }
     } else {
-      // Không có token hoặc hết hạn -> Vào Login
+      // Không có token → Chờ hiệu ứng logo hiện xong rồi mới chuyển trang
+      await Future.delayed(const Duration(milliseconds: 800));
+      if (!mounted) return;
       Navigator.pushReplacementNamed(context, '/login');
     }
   }

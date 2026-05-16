@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/job_provider.dart';
 import 'job_board_screen.dart';
 import 'tech_messages_screen.dart';
 import 'profile_screen.dart';
@@ -26,13 +28,17 @@ class _TechnicianMainScreenState extends State<TechnicianMainScreen> {
     // Kiểm tra xem có thông báo nào đang chờ xử lý không (Deep Link Grab style)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       NotificationService.checkPendingNotification();
+      // Kết nối Socket + Tải đơn NGAY khi thợ vào app (không đợi mở tab)
+      final jobProvider = context.read<JobProvider>();
+      jobProvider.fetchJobs();
+      jobProvider.initSocket();
     });
     _screens = [
       const JobBoardScreen(), // Index 0
       const TechMessagesScreen(), // Index 1: Hộp thư thật
       const SizedBox(), // Index 2: Chỗ cho FAB
       const PlaceholderScreen(title: "Đơn của tôi"), // Index 3
-      const TechProfileScreen(), // Index 4: Đã thay Placeholder bằng màn hình thật
+      const TechProfileScreen(), // Index 4
     ];
   }
 

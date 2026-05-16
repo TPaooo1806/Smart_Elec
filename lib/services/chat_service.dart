@@ -8,7 +8,7 @@ class ChatService {
   final _storage = const FlutterSecureStorage();
 
   Future<Map<String, String>> _getHeaders() async {
-    final token = await _storage.read(key: 'jwt_token');
+    final token = await _storage.read(key: 'access_token');
     return {
       'Content-Type': 'application/json',
       'Authorization': 'Bearer $token',

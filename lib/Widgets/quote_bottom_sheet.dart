@@ -57,7 +57,7 @@ class _QuoteBottomSheetState extends State<QuoteBottomSheet> {
   Widget build(BuildContext context) {
     return Container(
       padding: EdgeInsets.only(
-        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        bottom: MediaQuery.of(context).viewInsets.bottom,
         top: 20,
         left: 20,
         right: 20,
@@ -66,40 +66,46 @@ class _QuoteBottomSheetState extends State<QuoteBottomSheet> {
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(25)),
       ),
-      child: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 50,
-                height: 5,
-                decoration: BoxDecoration(color: Colors.grey, borderRadius: BorderRadius.circular(10)),
+      child: SafeArea(
+        top: false,
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 50,
+                  height: 5,
+                  decoration: BoxDecoration(color: Colors.grey, borderRadius: BorderRadius.circular(10)),
+                ),
               ),
-            ),
-            const SizedBox(height: 20),
-            const Text(
-              "Tạo Báo Giá Mới",
-              style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.blueAccent),
-            ),
-            const SizedBox(height: 20),
-            _buildTextField(_titleController, "Tiêu đề dịch vụ", "VD: Thay lốc tủ lạnh Samsung", Icons.build),
-            const SizedBox(height: 16),
-            _buildTextField(_amountController, "Số tiền dự kiến (VNĐ)", "VD: 1500000", Icons.payments_outlined, isNumber: true),
-            const SizedBox(height: 16),
-            _buildTextField(_timeController, "Thời gian thực hiện", "VD: 2 giờ", Icons.timer_outlined),
-            const SizedBox(height: 30),
-            CustomLoadingButton(
-              text: "GỬI BÁO GIÁ NGAY",
-              isLoading: _isSending,
-              onPressed: _submit,
-              height: 55,
-              borderRadius: 15,
-              gradientColors: [Colors.blueAccent, Colors.blue],
-            ),
-          ],
+              const SizedBox(height: 20),
+              const Text(
+                "Tạo Báo Giá Mới",
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.blueAccent),
+              ),
+              const SizedBox(height: 20),
+              _buildTextField(_titleController, "Tiêu đề dịch vụ", "VD: Thay lốc tủ lạnh Samsung", Icons.build),
+              const SizedBox(height: 16),
+              _buildTextField(_amountController, "Số tiền dự kiến (VNĐ)", "VD: 1500000", Icons.payments_outlined, isNumber: true),
+              const SizedBox(height: 16),
+              _buildTextField(_timeController, "Thời gian thực hiện", "VD: 2 giờ", Icons.timer_outlined),
+              const SizedBox(height: 30),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 24),
+                child: CustomLoadingButton(
+                  text: "GỬI BÁO GIÁ NGAY",
+                  isLoading: _isSending,
+                  onPressed: _submit,
+                  height: 55,
+                  borderRadius: 15,
+                  gradientColors: [Colors.blueAccent, Colors.blue],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

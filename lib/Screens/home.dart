@@ -9,6 +9,8 @@ import 'repair_history_screen.dart';
 import 'package:provider/provider.dart';
 import '../providers/device_provider.dart';
 import '../providers/user_provider.dart';
+import '../Widgets/quick_booking_dialog.dart';
+import '../Widgets/booking_bottom_sheet.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -19,6 +21,7 @@ class HomeScreen extends StatefulWidget {
 
 class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   List<RepairCase> _recentRepairs = [];
+  bool _isCreatingEmergencySession = false;
 
   @override
   void initState() {
@@ -57,12 +60,55 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _handleEmergencyBooking() async {
+    // 1. Mở form điền nhanh
+    final result = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => const QuickBookingDialog(),
+    );
+
+    if (result != null && mounted) {
+      setState(() => _isCreatingEmergencySession = true);
+      try {
+        // 2. Tạo phiên chẩn đoán "ảo" trên server để lấy sessionId
+        final sessionId = await ApiService.createQuickSession(
+          result['device'], 
+          result['symptom']
+        );
+        
+        if (mounted) {
+          // 3. Mở thẳng BookingBottomSheet
+          showModalBottomSheet(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: Colors.transparent,
+            builder: (context) => BookingBottomSheet(
+              sessionId: sessionId,
+              deviceType: result['device'],
+              symptom: result['symptom'],
+              onConfirm: (data) => ApiService.bookTechnician(sessionId, data),
+            ),
+          ).then((_) => loadHistory()); // Cập nhật lại lịch sử khi đóng
+        }
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text("Lỗi tạo đơn: $e"), backgroundColor: Colors.red),
+          );
+        }
+      } finally {
+        if (mounted) setState(() => _isCreatingEmergencySession = false);
+      }
+    }
+  }
+
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xffF5F5F5),
-      // Bỏ hết FloatingActionButton và BottomNavigationBar ở đây đi
       body: SafeArea(
         child: SingleChildScrollView(
           physics: const BouncingScrollPhysics(),
@@ -91,6 +137,11 @@ class HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     ).then((_) => loadHistory());
                   }
                 },
+              ),
+              const SizedBox(height: 24),
+              QuickBookingCard(
+                isLoading: _isCreatingEmergencySession,
+                onTap: _handleEmergencyBooking,
               ),
               const SizedBox(height: 24),
               RecentRepairSection(
@@ -172,7 +223,7 @@ class HeaderSection extends StatelessWidget {
               shape: BoxShape.circle,
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.05),
+                  color: Colors.black.withValues(alpha: 0.05),
                   blurRadius: 10,
                   offset: const Offset(0, 4),
                 ),
@@ -222,7 +273,7 @@ class MaintenanceAlertCard extends StatelessWidget {
               ),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xff0B1B4D).withOpacity(0.3),
+                  color: const Color(0xff0B1B4D).withValues(alpha: 0.3),
                   blurRadius: 15,
                   offset: const Offset(0, 8),
                 ),
@@ -234,17 +285,17 @@ class MaintenanceAlertCard extends StatelessWidget {
                 Positioned(
                   right: -20,
                   top: -20,
-                  child: Icon(Icons.memory, size: 120, color: Colors.white.withOpacity(0.05)),
+                  child: Icon(Icons.memory, size: 120, color: Colors.white.withValues(alpha: 0.05)),
                 ),
                 Positioned(
                   left: 60,
                   bottom: -15,
-                  child: Icon(Icons.router, size: 80, color: Colors.white.withOpacity(0.04)),
+                  child: Icon(Icons.router, size: 80, color: Colors.white.withValues(alpha: 0.04)),
                 ),
                 Positioned(
                   right: 40,
                   bottom: -10,
-                  child: Icon(Icons.settings_input_component, size: 100, color: Colors.white.withOpacity(0.03)),
+                  child: Icon(Icons.settings_input_component, size: 100, color: Colors.white.withValues(alpha: 0.03)),
                 ),
                 Padding(
                   padding: const EdgeInsets.all(24),
@@ -335,7 +386,7 @@ class CategoryHorizontal extends StatelessWidget {
                     borderRadius: BorderRadius.circular(16),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.04),
+                        color: Colors.black.withValues(alpha: 0.04),
                         blurRadius: 8,
                         offset: const Offset(0, 4),
                       ),
@@ -457,7 +508,7 @@ class RecentRepairSection extends StatelessWidget {
           color: Colors.white,
           borderRadius: BorderRadius.circular(12),
           boxShadow: [
-            BoxShadow(color: Colors.black.withOpacity(0.02), blurRadius: 5),
+            BoxShadow(color: Colors.black.withValues(alpha: 0.02), blurRadius: 5),
           ],
         ),
         child: Row(
@@ -494,3 +545,78 @@ class RecentRepairSection extends StatelessWidget {
     );
   }
 }
+
+class QuickBookingCard extends StatelessWidget {
+  final bool isLoading;
+  final VoidCallback onTap;
+
+  const QuickBookingCard({
+    super.key, 
+    required this.isLoading, 
+    required this.onTap
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          gradient: LinearGradient(
+            colors: [Colors.orange.shade700, Colors.orange.shade500],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.orange.withValues(alpha: 0.3),
+              blurRadius: 12,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    "Bạn cần thợ gấp?",
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    "Hãy đặt thợ ngay để được hỗ trợ trong 30p",
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            ElevatedButton(
+              onPressed: isLoading ? null : onTap,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: Colors.orange.shade700,
+                elevation: 0,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              ),
+              child: isLoading
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text("ĐẶT NGAY", style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+

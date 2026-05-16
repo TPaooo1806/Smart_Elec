@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:geolocator/geolocator.dart';
 import '../providers/job_provider.dart';
 import '../models/chat_message.dart';
 
@@ -28,6 +29,7 @@ class _JobBoardScreenState extends State<JobBoardScreen>
     with SingleTickerProviderStateMixin {
   int _activeFilter = 0;
   final Set<int> _processingJobs = {};
+  Position? _techLocation;
 
   // Khởi tạo inline — tránh LateInitializationError khi Flutter gọi build trước initState
   late final AnimationController _pulseCtrl = AnimationController(
@@ -38,11 +40,42 @@ class _JobBoardScreenState extends State<JobBoardScreen>
   @override
   void initState() {
     super.initState();
+    _fetchTechLocation();
     Future.microtask(() {
       final p = context.read<JobProvider>();
       p.fetchJobs();
       p.initSocket();
     });
+  }
+
+  Future<void> _fetchTechLocation() async {
+    try {
+      bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
+      if (!serviceEnabled) return;
+
+      LocationPermission permission = await Geolocator.checkPermission();
+      if (permission == LocationPermission.denied) {
+        permission = await Geolocator.requestPermission();
+        if (permission == LocationPermission.denied) return;
+      }
+      if (permission == LocationPermission.deniedForever) return;
+
+      Position? position;
+      try {
+        position = await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.medium,
+          timeLimit: const Duration(seconds: 5),
+        );
+      } catch (e) {
+        position = await Geolocator.getLastKnownPosition();
+      }
+
+      if (mounted && position != null) {
+        setState(() => _techLocation = position);
+      }
+    } catch (e) {
+      debugPrint("Lỗi quét Radar Thợ: $e");
+    }
   }
 
   @override
@@ -319,6 +352,17 @@ class _JobBoardScreenState extends State<JobBoardScreen>
     final String symptom = _capitalize(job['symptom']);
     final String time = _relativeTime(job['createdAt']);
 
+    String distancePrefix = '';
+    if (_techLocation != null && job['latitude'] != null && job['longitude'] != null) {
+      double distInMeters = Geolocator.distanceBetween(
+        _techLocation!.latitude,
+        _techLocation!.longitude,
+        job['latitude'],
+        job['longitude'],
+      );
+      distancePrefix = 'Cách ~ ${(distInMeters / 1000).toStringAsFixed(1)} km - ';
+    }
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Card(
@@ -418,24 +462,32 @@ class _JobBoardScreenState extends State<JobBoardScreen>
                     ),
                   ),
                   const SizedBox(height: 10),
-                  // Location row (hardcode UI)
+                  // Location row (Dynamic UI)
                   Row(
                     children: [
                       Icon(Icons.location_on_rounded, size: 14, color: Colors.grey[500]),
                       const SizedBox(width: 4),
-                      Text(
-                        'Cách bạn: ~ 2.5 km',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                      Expanded(
+                        child: Text(
+                          '$distancePrefix${job['address'] ?? 'Đang cập nhật địa chỉ...'}',
+                          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 8),
                       Icon(Icons.circle, size: 6, color: Colors.grey[300]),
                       const SizedBox(width: 6),
                       Icon(Icons.person_outline_rounded, size: 14, color: Colors.grey[500]),
                       const SizedBox(width: 3),
-                      Text(
-                        job['user']?['fullName'] ?? 'Khách hàng',
-                        style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                        overflow: TextOverflow.ellipsis,
+                      Container(
+                        constraints: const BoxConstraints(maxWidth: 90),
+                        child: Text(
+                          job['contactName'] ?? job['user']?['fullName'] ?? 'Khách hàng',
+                          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ],
                   ),
